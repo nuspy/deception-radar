@@ -20,6 +20,8 @@ import numpy as np
 from ..config import asset, settings
 
 ABSOLUTE = {"llm_language", "contradiction", "implausibility"}
+# conteggi di eventi (per frase o per finestra)
+COUNTS = {"micro_count", "tail_blinks", "head_incongruent"}
 # valori che arrivano dagli LLM dopo il verdetto (tutti fuori indice)
 LLM_FEATURES = ("llm_language", "contradiction", "implausibility")
 
@@ -54,7 +56,8 @@ class Baseline:
             vals = self.values.get(f"{context}|{feature}") or []
             if len(vals) >= min_n:
                 c, s, _ = self._stats(vals, [g[0], g[1]], k, min_n)
-                return c, s, len(vals)
+                # la dispersione minima resta quella del segnale (non si riduce una seconda volta)
+                return c, max(s, prior[1] * 0.35), len(vals)
         return g
 
     @staticmethod
@@ -133,6 +136,10 @@ class Scorer:
             else:
                 center, scale, n = base.stats(sig["feature"], sig["prior"], cal["prior_weight"], cal["min_baseline"],
                                               ctx["id"])
+                if sig["feature"] in COUNTS:
+                    # un conteggio varia per natura di circa la radice della sua frequenza: con una base
+                    # quasi sempre a zero, un solo evento non deve sembrare enorme
+                    scale = max(scale, math.sqrt(max(center, sig["prior"][0], 0.1)))
                 z = (v - center) / scale
                 dz = z if sig["dir"] == "up" else -z
                 e = float(np.clip((dz - cal["z_start"]) / cal["z_span"], 0, 1))

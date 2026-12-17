@@ -17,6 +17,9 @@ from ..video.face import BS
 from ..video.rppg import heart_rate
 
 MIN_PRESENCE = 0.4
+# sotto questa durata frequenze e variabilità (ammiccamenti al minuto, sguardo fisso, testa ferma)
+# non si misurano: sono rumore
+MIN_RATE_SECONDS = 2.0
 
 
 def _mean(bs: np.ndarray, names: list[str]) -> float:
@@ -52,13 +55,16 @@ def video_features(S: dict, a: float, b: float, tail: float, frames_total: int,
     runs = ev._runs(av)
     det["avert_s"] = float(sum(dt[i0:i1].sum() for i0, i1 in runs))
     det["avert_long"] = float(max((dt[i0:i1].sum() for i0, i1 in runs), default=0.0))
-    feat["gaze_std"] = float(np.sqrt(np.var(gaze_c[:, 0]) + np.var(gaze_c[:, 1])))
+    if b - a >= MIN_RATE_SECONDS:
+        feat["gaze_std"] = float(np.sqrt(np.var(gaze_c[:, 0]) + np.var(gaze_c[:, 1])))
 
     # ammiccamenti (si cercano sull'intera serie, si contano nella finestra)
     blinks = ev.detect_blinks(t, S["bs"])
     in_core = [x for x in blinks if a <= x["start"] <= b]
     in_tail = [x for x in blinks if b < x["start"] <= bt]
-    feat["blink_rate"] = len(in_core) / dur * 60.0
+    # una frequenza al minuto su meno di 2 s non dice nulla («Ciao!»: 0 ammiccamenti in mezzo secondo)
+    if b - a >= MIN_RATE_SECONDS:
+        feat["blink_rate"] = len(in_core) / dur * 60.0
     det["blinks"] = len(in_core)
     feat["tail_blinks"] = float(len(in_tail))
     det["tail_blinks_n"] = len(in_tail)
@@ -88,7 +94,8 @@ def video_features(S: dict, a: float, b: float, tail: float, frames_total: int,
     # testa
     if len(tc) > 3:
         vel = np.abs(np.diff(pose_c[:, :2], axis=0)).sum(axis=1) / np.maximum(np.diff(tc), 1e-3)
-        feat["head_motion"] = float(np.median(np.clip(vel, 0, 200)))
+        if b - a >= MIN_RATE_SECONDS:
+            feat["head_motion"] = float(np.median(np.clip(vel, 0, 200)))
     heads = ev.detect_head(t, S["pose"])
     incong = []
     for h in heads:

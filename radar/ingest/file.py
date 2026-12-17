@@ -91,16 +91,30 @@ def read_audio(path: str | Path, sr: int = AUDIO_SR) -> np.ndarray:
     return audio
 
 
-def download(url: str, dest_dir: Path, name: str = "source") -> Path:
-    """Scarica con yt-dlp (H.264 preferito). Ritorna il percorso del file."""
+LOGIN_HINTS = ("login", "log in", "sign in", "cookies", "rate-limit", "rate limit", "not available",
+               "private", "requested content is not available", "checkpoint")
+
+
+def download(url: str, dest_dir: Path, name: str = "source", cookies_browser: str = "") -> Path:
+    """Scarica con yt-dlp (H.264 preferito). Ritorna il percorso del file. `cookies_browser`: il browser
+    in cui si è connessi, per i siti che chiedono l'accesso (Instagram)."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, "-m", "yt_dlp", "--no-update", "--no-playlist", "--js-runtimes", "node",
            "-S", "vcodec:h264,res:1080,acodec:m4a", "--merge-output-format", "mp4",
            "-P", str(dest_dir), "-o", f"{name}.%(ext)s", "--print", "after_move:filepath",
-           "--print-to-file", "%(title)s", str(dest_dir / "title.txt"), url]
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+           "--print-to-file", "%(title)s", str(dest_dir / "title.txt")]
+    if cookies_browser:
+        cmd += ["--cookies-from-browser", cookies_browser]
+    p = subprocess.run(cmd + [url], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
-        raise RuntimeError("download non riuscito: " + (p.stderr or p.stdout).strip()[-500:])
+        err = (p.stderr or p.stdout).strip()
+        if not cookies_browser and any(h in err.lower() for h in LOGIN_HINTS):
+            raise RuntimeError("this site wants you to be signed in: in Settings → Video links choose the browser "
+                               "where you are signed in (Firefox works best), then retry. Details: " + err[-300:])
+        if cookies_browser and "cookie" in err.lower() and ("could not" in err.lower() or "failed" in err.lower()):
+            raise RuntimeError(f"could not read the sign-in of {cookies_browser}: close {cookies_browser} and retry, "
+                               "or choose Firefox in Settings → Video links. Details: " + err[-300:])
+        raise RuntimeError("download non riuscito: " + err[-500:])
     lines = [ln.strip() for ln in p.stdout.splitlines() if ln.strip()]
     path = Path(lines[-1]) if lines else None
     if not path or not path.is_file():

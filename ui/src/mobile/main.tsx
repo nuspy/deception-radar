@@ -8,7 +8,7 @@ import "../app/styles.css";
 import "./mobile.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { api, ENGINE } from "../app/api";
+import { api, ENGINE, setEngine } from "../app/api";
 import { Console } from "../app/components/Console";
 import { Evidence } from "../app/components/Evidence";
 import { BrandMark, Disclaimer, useToast } from "../app/components/common";
@@ -43,8 +43,8 @@ function Pairing({ onPaired }: { onPaired: (u: string) => void }) {
       const r = await fetch(url.replace(/\/$/, "") + "/api/health");
       const h = await r.json();
       setState(`Connected to ${h.engine.name} ${h.engine.version}${h.gpu ? " · " + h.gpu : ""}`);
-      localStorage.setItem("radarEngine", url.replace(/\/$/, ""));
-      onPaired(url.replace(/\/$/, ""));
+      setEngine(url);
+      onPaired(ENGINE);
     } catch {
       setState("The PC does not answer at this address. Same Wi-Fi or Tailscale, and Deception Radar running?");
     }
@@ -60,6 +60,64 @@ function Pairing({ onPaired }: { onPaired: (u: string) => void }) {
       </div>
       <button className="btn" onClick={() => test(u)} disabled={!u}>Connect</button>
       {state && <p className="mono muted" role="status">{state}</p>}
+    </div>
+  );
+}
+
+/** Un video del telefono o un link (Facebook, Instagram, YouTube, TikTok…) mandato ad Argus sul PC.
+ *  Riceve anche ciò che si condivide con l'app da altre app (menu «Condividi» di Android). */
+function SendToPc({ engine }: { engine: string }) {
+  const [link, setLink] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const file = useRef<HTMLInputElement>(null);
+  const open = (id: string) => { location.href = `${ENGINE}/#/s/${id}`; };
+  const fail = (m: string) => { setBusy(false); setStatus(""); toast.show(m, true); };
+  const sendLink = async (u: string) => {
+    if (!ENGINE) return fail("Pair with the PC first, then share again.");
+    setBusy(true);
+    setStatus("Argus is downloading the video…");
+    try {
+      const r = await api.post("/api/sessions", { kind: "url", url: u.trim() });
+      open(r.id);
+    } catch (e: any) {
+      fail(e.message);
+    }
+  };
+  const sendFile = async (f: File) => {
+    if (!ENGINE) return fail("Pair with the PC first, then share again.");
+    setBusy(true);
+    try {
+      const up = await api.upload(f, (x) => setStatus(`Uploading ${Math.round(x * 100)}%`));
+      const r = await api.post("/api/sessions", { kind: "file", path: up.path, name: up.name });
+      open(r.id);
+    } catch (e: any) {
+      fail(e.message);
+    }
+  };
+  // le condivisioni da altre app le gestisce l'app nativa: le serve solo sapere a quale PC mandarle
+  useEffect(() => { native?.postMessage(JSON.stringify({ type: "engine", engine })); }, [engine]);
+  return (
+    <div className="card m-card">
+      <h2>A video or a link, analysed on the PC</h2>
+      <p className="muted">A video from the phone, or a link to a post or reel (Facebook, Instagram, YouTube, TikTok, X).
+        You can also share it to Deception Radar from those apps.</p>
+      <form onSubmit={(e) => { e.preventDefault(); if (link.trim()) sendLink(link); }}>
+        <div className="field">
+          <label htmlFor="mlink">Link</label>
+          <input id="mlink" type="url" inputMode="url" placeholder="https://www.facebook.com/reel/…" value={link}
+            onChange={(e) => setLink(e.target.value)} />
+        </div>
+        <button className="btn primary" disabled={!engine || busy || !link.trim()}>Analyse the link</button>
+      </form>
+      <button className="btn" style={{ marginTop: 10 }} disabled={!engine || busy} onClick={() => file.current?.click()}>
+        Choose a video on the phone</button>
+      <input ref={file} type="file" accept="video/*" hidden aria-label="Video to analyse"
+        onChange={(e) => e.target.files?.[0] && sendFile(e.target.files[0])} />
+      {status && <p className="mono muted" role="status">{status}</p>}
+      {!engine && <p className="muted mono">Pair with the PC first.</p>}
+      {toast.el}
     </div>
   );
 }
@@ -143,7 +201,7 @@ function LiteMode({ stream, onExit }: { stream: MediaStream; onExit: () => void 
 }
 
 function App() {
-  const [engine, setEngine] = useState(ENGINE);
+  const [engine, setEngineState] = useState(ENGINE);
   const [facing, setFacing] = useState<"user" | "environment">("environment");
   const [pub, setPub] = useState<Publisher | null>(null);
   const [lite, setLite] = useState<MediaStream | null>(null);
@@ -197,7 +255,8 @@ function App() {
           <p className="muted">Argus Lite works without the PC: face, voice and speech recognition of the phone. Fewer signals, same rules.</p>
           <button className="btn" disabled={busy} onClick={startLite}>Start Argus Lite</button>
         </div>
-        <Pairing onPaired={setEngine} />
+        <SendToPc engine={engine} />
+        <Pairing onPaired={setEngineState} />
       </div>
     );
   }
@@ -213,5 +272,8 @@ function App() {
     </div>
   );
 }
+
+// aperta dal motore stesso (http://pc:7340/m/ nel browser del telefono): il PC è quello che la serve
+if (!ENGINE && location.pathname.startsWith("/m")) setEngine(location.origin);
 
 createRoot(document.getElementById("root")!).render(<App />);

@@ -6,6 +6,8 @@
 // - Modalità «Argus Lite»: la pagina analizza sul telefono (MediaPipe per il web); le parole
 //   arrivano dal riconoscimento vocale del telefono, attraverso questo guscio.
 // - Abbinamento: si inquadra il codice QR mostrato dal radar sul PC.
+// - «Condividi» da altre app: un link (Facebook, Instagram, YouTube, TikTok…) o un video della
+//   galleria va ad Argus sul PC, che lo analizza; poi si apre l'analisi.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -69,8 +71,15 @@ class LocalServer {
     'svg': 'image/svg+xml',
   };
 
+  /// Porta fissa: la pagina ricorda il PC abbinato nella memoria del browser, che dipende dalla porta.
+  static const preferredPort = 47340;
+
   Future<void> start() async {
-    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    try {
+      _server = await HttpServer.bind(InternetAddress.loopbackIPv4, preferredPort);
+    } on SocketException {
+      _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    }
     _server!.listen((req) async {
       var path = Uri.decodeComponent(req.uri.path);
       if (path == '/' || path.isEmpty) path = '/mobile.html';
@@ -103,6 +112,12 @@ class _RadarHomeState extends State<RadarHome> {
   bool _listening = false;
   bool _speechReady = false;
   String? _error;
+  // il PC abbinato (lo dice la pagina) e lo stato di ciò che si sta mandando dopo una condivisione
+  String? _engine;
+  bool _pageReady = false;
+  String? _shareStatus;
+  bool _shareBusy = false;
+  bool _sending = false;
 
   @override
   void initState() {
@@ -116,6 +131,10 @@ class _RadarHomeState extends State<RadarHome> {
       try {
         await _link.invokeMethod<bool>('requestMedia');
       } catch (_) {}
+      _link.setMethodCallHandler((call) async {
+        if (call.method == 'shared') await _deliverShared();
+        return null;
+      });
       await _server.start();
       final params = WebViewPlatform.instance is WebKitWebViewPlatform
           ? WebKitWebViewControllerCreationParams(
@@ -176,6 +195,12 @@ class _RadarHomeState extends State<RadarHome> {
         final engine = code == null ? null : _engineFrom(code);
         if (engine != null) await _web?.runJavaScript('window.argusPaired(${jsonEncode(engine)})');
         break;
+      case 'engine':
+        final e = (m['engine'] as String?) ?? '';
+        if (e.isNotEmpty) _engine = e;
+        _pageReady = true;
+        await _deliverShared();
+        break;
       case 'speechStart':
         await _startSpeech();
         break;
@@ -184,6 +209,117 @@ class _RadarHomeState extends State<RadarHome> {
         await _speech.stop();
         break;
     }
+  }
+
+  // --- condivisioni da altre app ------------------------------------------------
+
+  void _status(String? s, {bool busy = true}) {
+    if (mounted) {
+      setState(() {
+        _shareStatus = s;
+        _shareBusy = busy && s != null;
+      });
+    }
+  }
+
+  /// Ciò che è stato condiviso con l'app: un link o un video. Si aspetta che la pagina abbia detto
+  /// a quale PC è abbinata (all'avvio a freddo la condivisione arriva prima della pagina).
+  Future<void> _deliverShared() async {
+    if (!_pageReady || _sending) return;
+    Map<Object?, Object?>? s;
+    try {
+      s = await _link.invokeMethod<Map<Object?, Object?>>('takeShared');
+    } catch (_) {
+      return;
+    }
+    if (s == null) return;
+    final kind = s['kind'] as String?;
+    final value = (s['value'] as String?) ?? '';
+    if (kind == 'copying') {
+      _status('Reading the video…');
+      return;
+    }
+    if (kind == 'error') {
+      _status('Could not read the shared video: $value', busy: false);
+      return;
+    }
+    final engine = _engine;
+    if (engine == null || engine.isEmpty) {
+      _status('Pair with the PC first (scan the code on the PC), then share again.', busy: false);
+      return;
+    }
+    _sending = true;
+    try {
+      final String id;
+      if (kind == 'url') {
+        _status('Argus is downloading the video on the PC…');
+        id = await _createSession(engine, {'kind': 'url', 'url': value});
+      } else {
+        id = await _uploadAndCreate(engine, value, (s['name'] as String?) ?? 'video.mp4');
+      }
+      _status(null);
+      await _web?.loadRequest(Uri.parse('$engine/#/s/$id'));
+    } catch (e) {
+      _status('$e'.replaceFirst('Exception: ', ''), busy: false);
+    } finally {
+      _sending = false;
+    }
+  }
+
+  Future<String> _createSession(String engine, Map<String, dynamic> body) async {
+    final client = HttpClient();
+    try {
+      final req = await client.postUrl(Uri.parse('$engine/api/sessions'));
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode(body));
+      final resp = await req.close();
+      final text = await resp.transform(utf8.decoder).join();
+      if (resp.statusCode >= 300) throw Exception(_detail(text, resp.statusCode));
+      return (jsonDecode(text) as Map<String, dynamic>)['id'] as String;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Il video si manda a pezzi, senza tenerlo tutto in memoria, con l'avanzamento in alto.
+  Future<String> _uploadAndCreate(String engine, String path, String name) async {
+    final f = File(path);
+    final total = await f.length();
+    final client = HttpClient();
+    try {
+      final req = await client.putUrl(Uri.parse('$engine/api/upload?name=${Uri.encodeQueryComponent(name)}'));
+      req.contentLength = total;
+      var sent = 0;
+      var last = -1;
+      await req.addStream(f.openRead().map((chunk) {
+        sent += chunk.length;
+        final pct = total > 0 ? sent * 100 ~/ total : 100;
+        if (pct != last) {
+          last = pct;
+          _status('Uploading to the PC $pct%');
+        }
+        return chunk;
+      }));
+      final resp = await req.close();
+      final text = await resp.transform(utf8.decoder).join();
+      if (resp.statusCode >= 300) throw Exception(_detail(text, resp.statusCode));
+      final up = jsonDecode(text) as Map<String, dynamic>;
+      _status('Starting the analysis…');
+      return await _createSession(engine, {'kind': 'file', 'path': up['path'], 'name': up['name']});
+    } finally {
+      client.close();
+      try {
+        await f.delete();
+      } catch (_) {}
+    }
+  }
+
+  String _detail(String body, int code) {
+    try {
+      final d = jsonDecode(body);
+      if (d is Map && d['detail'] != null) return '${d['detail']}';
+    } catch (_) {}
+    return 'the PC answered $code';
   }
 
   Future<void> _startSpeech() async {
@@ -205,9 +341,13 @@ class _RadarHomeState extends State<RadarHome> {
     if (!_listening || _speech.isListening) return;
     await _speech.listen(
       onResult: _onSpeech,
-      listenOptions: SpeechListenOptions(partialResults: true, cancelOnError: false, listenMode: ListenMode.dictation),
-      pauseFor: const Duration(seconds: 3),
-      listenFor: const Duration(minutes: 10),
+      listenOptions: SpeechListenOptions(
+        partialResults: true,
+        cancelOnError: false,
+        listenMode: ListenMode.dictation,
+        pauseFor: const Duration(seconds: 3),
+        listenFor: const Duration(minutes: 10),
+      ),
     );
   }
 
@@ -224,7 +364,41 @@ class _RadarHomeState extends State<RadarHome> {
     if (_web == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator(color: _cyan)));
     }
-    return Scaffold(body: SafeArea(child: WebViewWidget(controller: _web!)));
+    final status = _shareStatus;
+    return Scaffold(
+      body: SafeArea(
+        child: Stack(children: [
+          WebViewWidget(controller: _web!),
+          if (status != null)
+            Positioned(
+              left: 12,
+              right: 12,
+              top: 12,
+              child: Material(
+                color: const Color(0xFF0F2336),
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+                  child: Row(children: [
+                    if (_shareBusy)
+                      const Padding(
+                        padding: EdgeInsets.only(right: 12),
+                        child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: _cyan)),
+                      ),
+                    Expanded(child: Text(status, style: const TextStyle(color: Colors.white, fontSize: 15))),
+                    if (!_shareBusy)
+                      IconButton(
+                        tooltip: 'Close',
+                        icon: const Icon(Icons.close, color: Colors.white70),
+                        onPressed: () => _status(null),
+                      ),
+                  ]),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    );
   }
 }
 

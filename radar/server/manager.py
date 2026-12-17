@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from ..config import DATA_DIR
+from ..config import DATA_DIR, settings
 from ..engine import Analyzer
 from ..ingest import file as fsrc
 from ..ingest.live import LiveFeed, WebRTCHub
@@ -111,7 +111,7 @@ class Manager:
             try:
                 s.set(status="downloading")
                 self.broadcast(s.id, {"type": "progress", "phase": "downloading", "t": 0, "duration": 0})
-                p = fsrc.download(url, s.dir / "download", "source")
+                p = fsrc.download(url, s.dir / "download", "source", cookies_browser=settings().cookies_browser)
                 title = (s.dir / "download" / "title.txt")
                 if title.is_file() and (not name or name == url):
                     s.set(name=title.read_text(encoding="utf-8").strip()[:120])
