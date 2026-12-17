@@ -243,15 +243,15 @@ export function Home() {
 
 export function SessionLink({ s }: { s: SessionRow }) {
   return (
-    <a className="card sess" href={`#/s/${s.id}`}>
+    <a className="card sess" href={s.source_kind?.startsWith("lips") ? `#/lips/${s.id}` : `#/s/${s.id}`}>
       <span className="sess-name">{s.name}</span>
       {s.running ? <span className="pill run">{s.phase} {s.progress ? Math.round(s.progress * 100) + "%" : ""}</span>
         : s.flagged ? <LabelPill label="LIE" p={null} /> : <span className="pill">{s.status}</span>}
       <span className="sess-meta">
         <span>{fmtDate(s.created)}</span>
-        <span>{s.source_kind}</span>
+        <span>{s.source_kind?.startsWith("lips") ? "lip reading only" : s.source_kind}</span>
         {s.duration ? <span>{Math.round(s.duration)} s</span> : null}
-        <span>{s.claims} claims · {s.flagged} flagged</span>
+        {!s.source_kind?.startsWith("lips") && <span>{s.claims} claims · {s.flagged} flagged</span>}
       </span>
     </a>
   );

@@ -248,17 +248,20 @@ class _RadarHomeState extends State<RadarHome> {
       _status('Pair with the PC first (scan the code on the PC), then share again.', busy: false);
       return;
     }
+    // dalla voce «Lip reading» del menu Condividi: solo lettura labiale, senza rilevatore di menzogne
+    final lips = s['mode'] == 'lips';
+    final api = lips ? '/api/lips' : '/api/sessions';
     _sending = true;
     try {
       final String id;
       if (kind == 'url') {
-        _status('Argus is downloading the video on the PC…');
-        id = await _createSession(engine, {'kind': 'url', 'url': value});
+        _status(lips ? 'The PC is downloading the video to read the lips…' : 'Argus is downloading the video on the PC…');
+        id = await _createSession(engine, {'kind': 'url', 'url': value}, api);
       } else {
-        id = await _uploadAndCreate(engine, value, (s['name'] as String?) ?? 'video.mp4');
+        id = await _uploadAndCreate(engine, value, (s['name'] as String?) ?? 'video.mp4', api);
       }
       _status(null);
-      await _web?.loadRequest(Uri.parse('$engine/#/s/$id'));
+      await _web?.loadRequest(Uri.parse(lips ? '$engine/#/lips/$id' : '$engine/#/s/$id'));
     } catch (e) {
       _status('$e'.replaceFirst('Exception: ', ''), busy: false);
     } finally {
@@ -266,10 +269,10 @@ class _RadarHomeState extends State<RadarHome> {
     }
   }
 
-  Future<String> _createSession(String engine, Map<String, dynamic> body) async {
+  Future<String> _createSession(String engine, Map<String, dynamic> body, [String api = '/api/sessions']) async {
     final client = HttpClient();
     try {
-      final req = await client.postUrl(Uri.parse('$engine/api/sessions'));
+      final req = await client.postUrl(Uri.parse('$engine$api'));
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode(body));
       final resp = await req.close();
@@ -282,7 +285,7 @@ class _RadarHomeState extends State<RadarHome> {
   }
 
   /// Il video si manda a pezzi, senza tenerlo tutto in memoria, con l'avanzamento in alto.
-  Future<String> _uploadAndCreate(String engine, String path, String name) async {
+  Future<String> _uploadAndCreate(String engine, String path, String name, [String api = '/api/sessions']) async {
     final f = File(path);
     final total = await f.length();
     final client = HttpClient();
@@ -305,7 +308,7 @@ class _RadarHomeState extends State<RadarHome> {
       if (resp.statusCode >= 300) throw Exception(_detail(text, resp.statusCode));
       final up = jsonDecode(text) as Map<String, dynamic>;
       _status('Starting the analysis…');
-      return await _createSession(engine, {'kind': 'file', 'path': up['path'], 'name': up['name']});
+      return await _createSession(engine, {'kind': 'file', 'path': up['path'], 'name': up['name']}, api);
     } finally {
       client.close();
       try {

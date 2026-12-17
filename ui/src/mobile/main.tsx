@@ -122,6 +122,71 @@ function SendToPc({ engine }: { engine: string }) {
   );
 }
 
+/** Scheda «Lip reading»: solo lettura labiale, senza rilevatore di menzogne. Il video (registrato ora,
+ *  dalla galleria o da un link) va al PC, che lo legge; poi si apre la sua pagina «Lip reading». */
+function LipsTab({ engine }: { engine: string }) {
+  const [link, setLink] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const cam = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
+  const fail = (m: string) => { setBusy(false); setStatus(""); toast.show(m, true); };
+  const open = (id: string) => { location.href = `${ENGINE}/#/lips/${id}`; };
+  const sendFile = async (f: File) => {
+    if (!ENGINE) return fail("Pair with the PC first.");
+    setBusy(true);
+    try {
+      const up = await api.upload(f, (x) => setStatus(`Uploading ${Math.round(x * 100)}%`));
+      setStatus("The PC is reading the lips…");
+      const r = await api.post("/api/lips", { kind: "file", path: up.path, name: up.name });
+      open(r.id);
+    } catch (e: any) {
+      fail(e.message);
+    }
+  };
+  const sendLink = async () => {
+    if (!ENGINE) return fail("Pair with the PC first.");
+    setBusy(true);
+    setStatus("The PC is downloading the video…");
+    try {
+      const r = await api.post("/api/lips", { kind: "url", url: link.trim() });
+      open(r.id);
+    } catch (e: any) {
+      fail(e.message);
+    }
+  };
+  return (
+    <div className="m-home">
+      <h1 className="h-page">Read the lips</h1>
+      <p className="lede">What a person says, read from the lips, even without sound. Only lip reading: no deception index.
+        The PC does the reading; the models get about 1 word in 5 wrong in English and 1 in 2 in other languages.</p>
+      <div className="card m-card">
+        <h2>Record or choose a video</h2>
+        <p className="muted">Film the face from the front and as close as you can: lips small or turned away are hard to read.</p>
+        <button className="btn primary" disabled={!engine || busy} onClick={() => cam.current?.click()}>Record with the camera</button>
+        <input ref={cam} type="file" accept="video/*" capture="environment" hidden aria-label="Record a video for lip reading"
+          onChange={(e) => e.target.files?.[0] && sendFile(e.target.files[0])} />
+        <button className="btn" style={{ marginTop: 10 }} disabled={!engine || busy} onClick={() => gallery.current?.click()}>Choose a video</button>
+        <input ref={gallery} type="file" accept="video/*" hidden aria-label="Video for lip reading"
+          onChange={(e) => e.target.files?.[0] && sendFile(e.target.files[0])} />
+      </div>
+      <form className="card m-card" onSubmit={(e) => { e.preventDefault(); if (link.trim()) sendLink(); }}>
+        <h2>A video link</h2>
+        <div className="field">
+          <label htmlFor="llink">Link</label>
+          <input id="llink" type="url" inputMode="url" placeholder="https://…" value={link} onChange={(e) => setLink(e.target.value)} />
+        </div>
+        <button className="btn" disabled={!engine || busy || !link.trim()}>Read lips from link</button>
+        <p className="muted" style={{ fontSize: "0.85rem" }}>Or share a video or a post to <strong>Lip reading</strong> from any app.</p>
+      </form>
+      {status && <p className="mono muted" role="status">{status}</p>}
+      {!engine && <p className="muted mono">Pair with the PC first (Radar tab).</p>}
+      {toast.el}
+    </div>
+  );
+}
+
 function StreamMode({ pub, onExit }: { pub: Publisher; onExit: () => void }) {
   const conn = useSession(pub.session);
   if (!conn.tl) return <p className="muted">Connecting to Argus…</p>;
@@ -202,6 +267,7 @@ function LiteMode({ stream, onExit }: { stream: MediaStream; onExit: () => void 
 
 function App() {
   const [engine, setEngineState] = useState(ENGINE);
+  const [tab, setTab] = useState<"radar" | "lips">(() => (location.hash.includes("lips") ? "lips" : "radar"));
   const [facing, setFacing] = useState<"user" | "environment">("environment");
   const [pub, setPub] = useState<Publisher | null>(null);
   const [lite, setLite] = useState<MediaStream | null>(null);
@@ -235,6 +301,8 @@ function App() {
     body = <StreamMode pub={pub} onExit={() => { api.post(`/api/sessions/${pub.session}/stop`).catch(() => undefined); pub.stop(); setPub(null); }} />;
   } else if (lite) {
     body = <LiteMode stream={lite} onExit={() => setLite(null)} />;
+  } else if (tab === "lips") {
+    body = <LipsTab engine={engine} />;
   } else {
     body = (
       <div className="m-home">
@@ -266,6 +334,12 @@ function App() {
         <span className="brand"><BrandMark /><span><span className="brand-name">Deception Radar</span><br />
           <span className="brand-sub">{engine ? "PAIRED · " + engine.replace(/^https?:\/\//, "") : "NOT PAIRED"}</span></span></span>
       </header>
+      {!pub && !lite && (
+        <div className="m-tabs" role="tablist" aria-label="Mode">
+          <button role="tab" aria-selected={tab === "radar"} onClick={() => setTab("radar")}>Radar</button>
+          <button role="tab" aria-selected={tab === "lips"} onClick={() => setTab("lips")}>Lip reading</button>
+        </div>
+      )}
       <main style={{ paddingBottom: 110 }}>{body}</main>
       <Disclaimer text={DISCLAIMER} />
       {toast.el}

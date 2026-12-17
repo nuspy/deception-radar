@@ -183,6 +183,12 @@ fuori indice:
 La pagina **Lip reading** legge una persona su tutto il video (o un intervallo), tratto per tratto,
 accanto al video, con sottotitoli (.srt) e testo da scaricare.
 
+**Lettura labiale da sola**, senza il rilevatore di menzogne: nella pagina **Lip reading** scegli un
+video o incolla un link. Si tracciano solo i volti, si riconosce la lingua dall'audio e si leggono le
+labbra della persona più presente; le altre si scelgono dopo. Niente analisi della voce, niente
+verdetti. Sul telefono la scheda **Lip reading** registra con la fotocamera, prende un video dalla
+galleria o un link, e il PC lo legge; da qualunque app, condividi un video o un post con **Lip reading**.
+
 ### LLM (facoltativi)
 
 Senza LLM il radar funziona per intero (l'indice non ne usa mai). In **Settings → Routing** ogni
