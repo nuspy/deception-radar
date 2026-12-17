@@ -1,5 +1,5 @@
 // L'indice delle evidenze: le affermazioni con esito, filtrabili, da rivedere e annotare.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { Claim, HumanKey } from "../../core/types";
 import type { Timeline } from "../../core/timeline";
 import { fmtTime } from "../../core/derive";
@@ -28,9 +28,14 @@ const HUMAN: [HumanKey, string, string][] = [
 /** La percezione di chi rivede: cinque cursori 0-100, ognuno attivo solo se lo si tocca. */
 export function HumanRating({ c, sid, readOnly }: { c: Claim; sid?: string; readOnly?: boolean }) {
   const [vals, setVals] = useState<Partial<Record<HumanKey, number | null>>>(() => ({ ...(c.human ?? {}) }));
+  const saved = useRef(JSON.stringify(Object.fromEntries(HUMAN.map(([k]) => [k, c.human?.[k] ?? null]))));
   const save = (next: Partial<Record<HumanKey, number | null>>) => {
     if (!sid) return;
     const body = Object.fromEntries(HUMAN.map(([k]) => [k, next[k] ?? null]));
+    const key = JSON.stringify(body);
+    // si salva solo se qualcosa è cambiato (lasciare il cursore non deve rimandare gli stessi valori)
+    if (key === saved.current) return;
+    saved.current = key;
     api.patch(`/api/sessions/${sid}/claims/${c.id}`, { human: body }).catch(() => undefined);
   };
   const any = HUMAN.some(([k]) => vals[k] != null);

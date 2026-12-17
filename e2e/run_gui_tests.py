@@ -335,12 +335,16 @@ def t_webcam(run: Run, page, mob, cam_page=None):
     check(offer["body"]["source"] == "webcam" and "sdp" in offer["body"], f"offerta: {list(offer['body'])}")
     p.wait_for_url("**/#/s/*", timeout=30000)
     sid = p.url.split("#/s/")[1]
-    p.wait_for_timeout(30000)
+    # cadenza a connessione avviata (l'avvio di WebRTC prende qualche secondo): tra il 10° e il 30° secondo
+    p.wait_for_timeout(10000)
+    n10 = requests.get(f"{BASE}/api/sessions/{sid}/timeline", timeout=60).json()["frames"].get("total", 0)
+    p.wait_for_timeout(20000)
     img = run.shot(p, "T13_live")
     tl = requests.get(f"{BASE}/api/sessions/{sid}/timeline", timeout=60).json()
     total = tl["frames"].get("total", 0)
-    # la webcam finta va a 24 fotogrammi al secondo: in 30 s ne devono arrivare quasi tutti
-    check(total > 24 * 30 * 0.8, f"pochi fotogrammi ricevuti: {total} in 30 s")
+    rate = (total - n10) / 20.0
+    # la webcam finta va a 24 fotogrammi al secondo
+    check(rate >= 20, f"cadenza dal vivo {rate:.1f} fotogrammi al secondo (attesi ~24)")
     check(len(tl["frames"]["t"]) > 100, f"pochi fotogrammi con il volto: {len(tl['frames']['t'])}")
     t1 = time.time()
     p.get_by_role("button", name="Stop").click()
@@ -349,7 +353,7 @@ def t_webcam(run: Run, page, mob, cam_page=None):
     tl = requests.get(f"{BASE}/api/sessions/{sid}/timeline", timeout=60).json()
     n = len([c for c in tl["claims"] if c.get("verdict")])
     check(n >= 2, f"poche affermazioni con esito dal vivo: {n}")
-    return {"images": [img], "details": f"session {sid}: {tl['frames'].get('total')} frames received, "
+    return {"images": [img], "details": f"session {sid}: {rate:.1f} fps once connected, {tl['frames'].get('total')} frames received, "
                                          f"{len(tl['frames']['t'])} with the face, {n} verdicts, {m.get('duration', 0):.0f} s"}
 
 

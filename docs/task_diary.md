@@ -2,14 +2,12 @@
 
 ## In corso adesso
 
-- Giro completo di prove dalla GUI (e2e/run_gui_tests.py) e correzione degli errori trovati.
-- Compilazione dell'APK Android dell'app del telefono.
-- Riscontro sulla frase dei chip delle lavatrici con la regola delle fonti indipendenti.
+- Niente. Si aspetta la revisione dell'utente (pagina di revisione, app sul telefono).
 
 ## In coda (senza GPU)
 
-- Prova dell'estensione del browser su una chiamata vera (serve aprire il pannello con un clic).
-- Prova dell'app sul telefono (APK da installare su andreas-s25-ultra).
+- Prova dell'audio della scheda nell'estensione su una chiamata vera (serve il clic sull'icona: non automatizzabile).
+- Prova dell'app sul telefono (APK mandato con Taildrop ad andreas-s25-ultra).
 - Zoom RTMS e bot Attendee: scritti, da provare quando ci saranno le credenziali e Attendee acceso.
 - Compilazione iOS: il codice c'è, serve un Mac.
 
@@ -51,6 +49,10 @@
   su Windows mentre un'altra richiesta lo leggeva; ora c'è un lucchetto per file e si riprova.
 - 17/12/2026 — Corretti anche: rete del volto che restava congelata dal vivo quando il volto usciva,
   micro-espressioni «strizzare gli occhi» contate durante i sorrisi, menu tagliati nella pagina delle strade.
+- 17/12/2026 — Giro completo finale di prove dalla GUI: 19 passate su 19 (revisione 20261217-163144).
+- 17/12/2026 — APK Android compilato (68,8 MB) e mandato con Taildrop al telefono.
+- 17/12/2026 — Riscontro della frase delle lavatrici con la regola precisata: «mixed» (chip commerciali
+  documentati da fonti indipendenti, la provenienza dalle lavatrici no). Pagina pubblicata aggiornata.
 - 17/12/2026 — Compilazione Android: la cache Gradle condivisa (D:\Cache\gradle) si blocca su un controllo
   di file; l'app usa una cache sua in E:\Dev\gradle-home-deception-radar.
 
