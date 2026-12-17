@@ -540,6 +540,44 @@ def t_plausibility(run: Run, page, mob):
     return {"images": [run.shot(page, "T20_plausibility", True)], "details": f"{n} claims with plausibility; {job['result']}"}
 
 
+@test("T22", "Phone page: a link analysed on the PC", "On the phone page (/m/) typed a video link in “Link” and pressed “Analyse the link”.",
+      "The phone opens the analysis on the PC: same console, phone layout.", slow=True)
+def t_phone_link(run: Run, page, mob):
+    sid = run.state["sid"]
+    link = f"{BASE}/api/sessions/{sid}/media"  # un link diretto a un video: yt-dlp lo scarica come un post
+    mob.goto(BASE + "/m/mobile.html")
+    mob.get_by_label("Link").fill(link)
+    t0 = time.time()
+    mob.get_by_role("button", name="Analyse the link").click()
+    cr = run.find_call(t0, "POST", "/api/sessions", 30)
+    check(cr["body"] == {"kind": "url", "url": link}, f"corpo: {cr['body']}")
+    mob.wait_for_url("**/#/s/*", timeout=60000)
+    new = mob.url.split("#/s/")[1]
+    meta = run.wait_session(new, 900)
+    check((meta.get("source") or {}).get("kind") == "url", f"sorgente: {meta.get('source')}")
+    mob.reload()
+    mob.wait_for_selector(".panel .status")
+    return {"images": [run.shot(mob, "T22_phone_link", True)], "details": f"session {new}"}
+
+
+@test("T23", "Phone page: a video uploaded to the PC", "On the phone page pressed “Choose a video on the phone” and picked testdata/clip60.mp4.",
+      "Upload progress, then the analysis on the PC opens on the phone.", slow=True)
+def t_phone_upload(run: Run, page, mob):
+    mob.goto(BASE + "/m/mobile.html")
+    t0 = time.time()
+    mob.get_by_label("Video to analyse").set_input_files(str(TESTDATA / "clip60.mp4"))
+    up = run.find_call(t0, "PUT", "/api/upload", 60)
+    check(up["query"].get("name") == "clip60.mp4", f"nome del file: {up['query']}")
+    cr = run.find_call(t0, "POST", "/api/sessions", 60)
+    check(cr["body"]["kind"] == "file" and cr["body"]["path"].endswith("clip60.mp4"), f"corpo: {cr['body']}")
+    mob.wait_for_url("**/#/s/*", timeout=60000)
+    new = mob.url.split("#/s/")[1]
+    run.wait_session(new, 900)
+    mob.reload()
+    mob.wait_for_selector(".panel .status")
+    return {"images": [run.shot(mob, "T23_phone_upload", True)], "details": f"session {new}"}
+
+
 @test("T21", "Speaking context chosen by hand", "In the evidence index opened the first claim and set “Speaking context” to “Reading a text”.",
       "The claim shows “Context: Reading a text · sensitivity ×1.6”; the session is rescored with that context.", slow=True)
 def t_context(run: Run, page, mob):

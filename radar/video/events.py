@@ -12,6 +12,9 @@ from .face import BS
 
 # canali delle micro-espressioni: (coefficienti, zona, è un canale della bocca)
 # i canali della bocca si ignorano mentre la persona parla: il parlato li muove di continuo
+# movimenti che accompagnano le parole quando si parla (enfasi): non contano come micro-espressioni
+SPEECH_BATONS = {"inner brow raise", "outer brow raise"}
+
 MICRO_CHANNELS: dict[str, tuple[list[str], str, bool]] = {
     "brow lowerer": (["browDownLeft", "browDownRight"], "brows", False),
     "inner brow raise": (["browInnerUp"], "brows", False),
@@ -120,6 +123,10 @@ def detect_micro(t: np.ndarray, bs: np.ndarray, speaking: np.ndarray | None = No
             if not (0.1 <= dur <= 0.5):
                 continue
             if is_mouth and speaking is not None and speaking[i0:i1].any():
+                continue
+            # alzare le sopracciglia mentre si parla è enfasi del discorso (un gesto che batte il
+            # tempo delle parole), non una micro-espressione
+            if name in SPEECH_BATONS and speaking is not None and speaking[i0:i1].any():
                 continue
             k = i0 + int(np.argmax(seg))
             if name in ("eye squint", "cheek raise") and smile[max(0, i0 - 3):i1 + 3].max() > 0.3:

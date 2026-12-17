@@ -35,6 +35,17 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="deceptionradar" android:host="pair"/>
             </intent-filter>
+            <!-- «Condividi» da altre app: un link (Facebook, Instagram, YouTube, TikTok…) o un video -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="video/*"/>
+            </intent-filter>
         </activity>
         <meta-data
             android:name="flutterEmbedding"

@@ -67,8 +67,8 @@ function General({ toast }: T) {
       <div className="field">
         <label htmlFor="bm">Baseline</label>
         <select id="bm" value={s.baseline_mode} onChange={(e) => set("baseline_mode", e.target.value)}>
-          <option value="start">The first seconds of the subject</option>
-          <option value="session">The whole session (after it ends)</option>
+          <option value="session">The whole video, per speaking context (live: grows claim by claim)</option>
+          <option value="start">Only the first seconds of the subject</option>
         </select>
       </div>
       <div className="field">
@@ -95,6 +95,18 @@ function General({ toast }: T) {
           <option value="fast">Analyse as fast as possible</option>
           <option value="paced">Analyse at playback speed</option>
         </select>
+      </div>
+      <h2 className="eyebrow" style={{ margin: "22px 0 14px" }}>Video links</h2>
+      <div className="field">
+        <label htmlFor="ck">Sites that want you signed in (Instagram, private Facebook posts)</label>
+        <select id="ck" value={s.cookies_browser ?? ""} onChange={(e) => set("cookies_browser", e.target.value)}>
+          <option value="">Don't use any sign-in</option>
+          <option value="firefox">Use my sign-in in Firefox (works best)</option>
+          <option value="edge">Use my sign-in in Edge</option>
+          <option value="chrome">Use my sign-in in Chrome</option>
+          <option value="brave">Use my sign-in in Brave</option>
+        </select>
+        <span className="help">Argus reads that browser's session only to download the video you give it, on this PC. Edge and Chrome must be closed while it reads.</span>
       </div>
       <button className="btn primary" onClick={save}>Save settings</button>
       {health && (

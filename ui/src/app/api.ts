@@ -7,7 +7,17 @@ function savedEngine(): string {
     return "";
   }
 }
-export const ENGINE: string = (params.get("engine") || (window as any).RADAR_ENGINE || savedEngine()).replace(/\/$/, "");
+export let ENGINE: string = (params.get("engine") || (window as any).RADAR_ENGINE || savedEngine()).replace(/\/$/, "");
+
+/** Abbinamento fatto dalla pagina (telefono): da qui in poi le chiamate vanno a quel PC. */
+export function setEngine(u: string): void {
+  ENGINE = u.replace(/\/$/, "");
+  try {
+    localStorage.setItem("radarEngine", ENGINE);
+  } catch {
+    /* niente memoria locale: vale fino alla chiusura */
+  }
+}
 
 export function url(path: string): string {
   return ENGINE + path;

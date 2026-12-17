@@ -33,7 +33,9 @@ class Settings:
     # None: lingua riconosciuta da Whisper
     language: str | None = None
     # linea di base: i primi N secondi del soggetto ("start") oppure tutta la sessione ("session")
-    baseline_mode: str = "start"
+    # dal 17/12/2026 l'intero video (scelta dell'utente): più solida contro chi cambia tono durante il
+    # video; dal vivo la base cresce frase dopo frase
+    baseline_mode: str = "session"
     baseline_seconds: float = 60.0
     # soglie dell'indice (0..1)
     # più severe dal 17/12/2026 (richiesta dell'utente: il radar era troppo generoso)
@@ -49,6 +51,9 @@ class Settings:
     max_faces: int = 4
     # analisi dei file: "fast" (più veloce del tempo reale) o "paced" (al passo del video)
     file_mode: str = "fast"
+    # video da link sui siti che chiedono l'accesso (Instagram, a volte Facebook): il browser in cui
+    # si è già connessi, da cui yt-dlp legge la sessione ("" = nessuno, "firefox", "edge", "chrome", "brave")
+    cookies_browser: str = ""
     # trascrizione parziale dal vivo ogni N secondi
     live_partial_every: float = 1.0
     export_width: int = 1920

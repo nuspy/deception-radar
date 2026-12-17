@@ -102,6 +102,15 @@
 - 17/12/2026 — Le fughe a metà frase si confrontano con finestre di 3 s della stessa persona, non con
   frasi intere (le pause di un elenco in 3 s non sono paragonabili a quelle di una frase). Le risposte
   degli LLM non cambiano più il verdetto (prima cancellavano il picco).
+- 17/12/2026 — Video da link: Facebook con link diretto a post e reel funziona (verificato con un reel).
+  Per Instagram e i post privati: opzione «Video links» nelle impostazioni, che usa l'accesso del
+  browser scelto (Firefox va meglio); messaggio chiaro quando un sito chiede l'accesso.
+- 17/12/2026 — Telefono: scheda per mandare al PC un video della galleria o un link; l'app compare nel
+  menu Condividi di Android (link da Facebook, Instagram, YouTube, TikTok, video da galleria o
+  WhatsApp) e apre l'analisi del PC. Corretti l'abbinamento che si perdeva a ogni riavvio dell'app
+  (porta interna casuale) e le chiamate a vuoto subito dopo l'abbinamento. Prove T22 e T23.
+- 17/12/2026 — Interruttore RADAR_NO_LLM e prove `--no-llm` (richiesta dell'utente: lavorare senza
+  LLM né agenti).
 - 17/12/2026 — Discorso di prova ripubblicato su tadamoo.com/deception-radar/the-speech.html:
   8 LIE, 2 UNCERTAIN, 5 GENUINE su 15 affermazioni intere.
 - 17/12/2026 — Fughe a metà frase: indice su finestre di 3 s; il verdetto è il picco che dura almeno

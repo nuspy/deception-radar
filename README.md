@@ -73,12 +73,19 @@ Altre regole dell'analisi:
 
 ## Sorgenti
 
-- **File** (trascina nella GUI) e **video online** (YouTube, Facebook, X, TikTok… con yt-dlp).
+- **File** (trascina nella GUI) e **video online** (YouTube, Facebook con link diretto a post e reel,
+  Instagram, X, TikTok… con yt-dlp). Per i siti che chiedono l'accesso (Instagram, post privati di
+  Facebook): Impostazioni → Video links → il browser in cui sei connesso (Firefox va meglio; Edge e
+  Chrome vanno chiusi mentre Argus legge la sessione).
 - **Webcam** del PC dal vivo (WebRTC dal browser al motore).
 - **Finestra di un'app** con **il suo solo audio**: Teams, Zoom, WhatsApp, Viber, Telegram, Skype,
   Signal, Meet nel browser (Windows Graphics Capture + `connectors/audiocap`, cattura per processo).
 - **Telefono**: app `mobile/` (Android; il codice iOS c'è ma va compilato su un Mac). Telecamera per
   Argus sul PC, oppure **Argus Lite** che analizza sul telefono. Si abbina col codice QR della GUI.
+  Dal telefono si manda al PC anche un video della galleria o un link (scheda «A video or a link,
+  analysed on the PC»), e l'app compare nel menu **Condividi** di Android: si condivide un reel o un
+  post da Facebook, Instagram, YouTube, TikTok, oppure un video da galleria o WhatsApp, e si apre
+  l'analisi del PC.
 - **Estensione** Chrome/Edge (`connectors/extension`, «Carica estensione non pacchettizzata»):
   un partecipante di Meet, Teams, Zoom web, Webex, Jitsi, Whereby; radar nel pannello laterale.
 - **Zoom Realtime Media Streams** (flussi per partecipante, serve un'app Zoom approvata) e **bot
@@ -127,6 +134,8 @@ generali.
 - `python -m pytest` — parti pure del motore.
 - `python e2e/run_gui_tests.py` — prove sull'applicazione avviata, dalla GUI, con verifica delle
   chiamate arrivate al motore; a fine giro apre la pagina di revisione con «Pubblica».
+  Con `--no-llm` il server parte con `RADAR_NO_LLM=1` (nessuna chiamata a LLM o agenti) e le prove
+  che li usano (T16, T20) si saltano; `--skip T08,T09` salta prove a scelta.
 
 ## Struttura
 
