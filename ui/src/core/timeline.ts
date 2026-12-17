@@ -1,6 +1,6 @@
 // Il timeline lato client: l'istantanea del motore più gli eventi dal vivo.
 import { K } from "./mesh";
-import type { Claim, LiveRun, MicroEvt, Process, TimelineJSON, Word } from "./types";
+import type { Claim, LiveRun, MicroEvt, OtherFace, Process, TimelineJSON, Word } from "./types";
 
 export function b64bytes(b64: string): Uint8Array {
   if (!b64) return new Uint8Array(0);
@@ -39,6 +39,8 @@ export class Timeline {
   speakers: Record<string, boolean> = {};
   claims: Claim[] = [];
   micro: MicroEvt[] = [];
+  /** altre persone inquadrate: riquadro ed emozione ogni mezzo secondo (fuori indice) */
+  others: OtherFace[] = [];
   blinks: TimelineJSON["blinks"] = [];
   pcurve: [number, number][] = [];
   live = false;
@@ -77,6 +79,7 @@ export class Timeline {
     this.speakers = { ...j.speakers };
     this.claims = j.claims.slice();
     this.micro = j.micro.slice();
+    this.others = (j.others ?? []).slice();
     this.blinks = j.blinks.slice();
     this.pcurve = j.pcurve.slice();
     this.live = j.live;
@@ -177,6 +180,18 @@ export class Timeline {
       default:
         return false;
     }
+  }
+
+  /** Le altre persone inquadrate all'istante t (la voce più vicina per ciascuna). */
+  othersAt(t: number): OtherFace[] {
+    const best = new Map<number, OtherFace>();
+    const i0 = lowerBound(this.others.map((o) => o.t), t - 0.3);
+    for (let i = i0; i < this.others.length && this.others[i].t <= t + 0.3; i++) {
+      const o = this.others[i];
+      const cur = best.get(o.p);
+      if (!cur || Math.abs(o.t - t) < Math.abs(cur.t - t)) best.set(o.p, o);
+    }
+    return [...best.values()];
   }
 
   frameAt(t: number): { pts: Int16Array; bbox: Int16Array | null; t: number } | null {

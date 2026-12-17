@@ -540,6 +540,40 @@ def t_plausibility(run: Run, page, mob):
     return {"images": [run.shot(page, "T20_plausibility", True)], "details": f"{n} claims with plausibility; {job['result']}"}
 
 
+@test("T21", "Speaking context chosen by hand", "In the evidence index opened the first claim and set “Speaking context” to “Reading a text”.",
+      "The claim shows “Context: Reading a text · sensitivity ×1.6”; the session is rescored with that context.", slow=True)
+def t_context(run: Run, page, mob):
+    sid = run.state["sid"]
+    page.goto(BASE + f"/#/s/{sid}")
+    page.reload()
+    page.wait_for_selector(".panel .status")
+    page.get_by_role("tab", name="Evidence index").click()
+    head = page.locator(".ev .ev-head").first
+    if head.get_attribute("aria-expanded") != "true":
+        head.click()
+    t0 = time.time()
+    page.get_by_label("Speaking context").first.select_option("reading")
+    call = run.find_call(t0, "PATCH", f"/api/sessions/{sid}/claims/")
+    check(call["body"] == {"context_set": "reading"}, f"corpo: {call['body']}")
+    run.wait_job(sid, "reanalyze", t0, 600)
+    target = int(call["path"].rstrip("/").split("/")[-1])
+    tl = requests.get(f"{BASE}/api/sessions/{sid}/timeline", timeout=60).json()
+    c = next(x for x in tl["claims"] if x["id"] == target)
+    check((c.get("context") or {}).get("id") == "reading", f"contesto dopo il ricalcolo: {c.get('context')}")
+    check(c.get("context_set") == "reading", "scelta manuale non salvata")
+    page.wait_for_timeout(1500)
+    head = page.locator(".ev .ev-head").first
+    if head.get_attribute("aria-expanded") != "true":
+        head.click()
+    page.wait_for_selector("text=Context: Reading a text")
+    img = run.shot(page, "T21_context", True)
+    # si torna all'automatico, per non lasciare la sessione di prova cambiata
+    t1 = time.time()
+    page.get_by_label("Speaking context").first.select_option("")
+    run.wait_job(sid, "reanalyze", t1, 600)
+    return {"images": [img], "details": f"claim {target}"}
+
+
 # --- pagina di revisione ------------------------------------------------------------
 
 def review_page(run: Run) -> Path:
@@ -587,13 +621,18 @@ document.getElementById('pub').onclick = async () => {{
     return p
 
 
-def ensure_server() -> None:
+# prove che chiamano LLM o agenti (altre notizie via TaDaMoo, plausibilità)
+NEEDS_LLM = {"T16", "T20"}
+
+
+def ensure_server(no_llm: bool = False) -> None:
     try:
         requests.get(BASE + "/api/health", timeout=3)
         return
     except requests.RequestException:
         pass
-    subprocess.Popen([str(PY), "-m", "radar", "serve", "--port", "7340"], cwd=ROOT,
+    env = {**os.environ, "RADAR_NO_LLM": "1"} if no_llm else None
+    subprocess.Popen([str(PY), "-m", "radar", "serve", "--port", "7340"], cwd=ROOT, env=env,
                      stdout=open(ROOT / "e2e" / "results" / "server.log", "ab"), stderr=subprocess.STDOUT,
                      creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     for _ in range(60):
@@ -610,10 +649,16 @@ def main() -> int:
     ap.add_argument("--only", default="")
     ap.add_argument("--skip-slow", action="store_true")
     ap.add_argument("--no-open", action="store_true")
+    ap.add_argument("--skip", default="", help="prove da saltare, separate da virgole")
+    ap.add_argument("--no-llm", action="store_true",
+                    help="server senza LLM né agenti (RADAR_NO_LLM=1) e senza le prove che li usano")
     args = ap.parse_args()
     only = {x.strip() for x in args.only.split(",") if x.strip()}
+    skip = {x.strip() for x in args.skip.split(",") if x.strip()} | (NEEDS_LLM if args.no_llm else set())
     (ROOT / "e2e" / "results").mkdir(parents=True, exist_ok=True)
-    ensure_server()
+    ensure_server(args.no_llm)
+    if args.no_llm and not requests.get(BASE + "/api/health", timeout=5).json().get("no_llm"):
+        raise SystemExit("il radar acceso usa gli LLM: spegnilo e rilancia con --no-llm")
     run = Run()
     from playwright.sync_api import sync_playwright
     errors = []
@@ -629,7 +674,7 @@ def main() -> int:
         mob = mctx.new_page()
         cam = ctx.new_page()
         for t in TESTS:
-            if only and t["id"] not in only:
+            if (only and t["id"] not in only) or t["id"] in skip:
                 continue
             if args.skip_slow and t["slow"]:
                 continue
@@ -649,6 +694,10 @@ def main() -> int:
                 except Exception:  # noqa: BLE001
                     item["images"] = []
                 errors.append(f"## {t['id']} — {t['title']}\n\n```\n{e}\n```\n")
+                # subito, così il motivo resta anche se il giro viene interrotto
+                print(f"   errore: {str(e)[:400]}", flush=True)
+                with open(run.dir / "errors.md", "a", encoding="utf-8") as fh:
+                    fh.write(errors[-1] + "\n")
             item["seconds"] = round(time.time() - t0, 1)
             print(f"   {item['status']} in {item['seconds']} s", flush=True)
             run.items.append(item)

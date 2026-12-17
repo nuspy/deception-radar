@@ -85,6 +85,17 @@ class Person:
 
 SFACE = "face_recognition_sface_2021dec.onnx"
 SAME_PERSON = 0.363  # somiglianza del coseno SFace oltre la quale è la stessa persona (soglia di OpenCV)
+# un volto della traccia così diverso dalla traccia stessa è un'altra persona (stacco non visto)
+TRACK_BREAK = 0.2
+# distanza di Bhattacharyya tra gli istogrammi di due fotogrammi oltre la quale c'è uno stacco
+CUT = 0.3
+
+
+def _hist(rgb: np.ndarray) -> np.ndarray:
+    small = cv2.resize(rgb, (96, 54), interpolation=cv2.INTER_AREA)
+    hsv = cv2.cvtColor(small, cv2.COLOR_RGB2HSV)
+    h = cv2.calcHist([hsv], [0, 1, 2], None, [8, 4, 4], [0, 180, 0, 256, 0, 256])
+    return cv2.normalize(h, h).flatten()
 
 
 def _pose(matrix: np.ndarray) -> np.ndarray:
@@ -193,6 +204,9 @@ class FaceAnalyzer:
         self._merges: list[tuple[int, int]] = []
         self.alias: dict[int, int] = {}
         self._lock = threading.Lock()
+        self._hist: np.ndarray | None = None
+        # istanti degli stacchi d'inquadratura
+        self.cuts: list[float] = []
 
     def close(self) -> None:
         self._face.close()
@@ -226,8 +240,16 @@ class FaceAnalyzer:
         if frontal and (tr.emb_n < 5 or tr.frames % 15 == 0):
             e = self._embed(obs, w, h)
             if e is not None:
-                tr.emb_sum = e if tr.emb_sum is None else tr.emb_sum + e
-                tr.emb_n += 1
+                if tr.emb_n >= 3:
+                    mean = tr.emb_sum / (np.linalg.norm(tr.emb_sum) + 1e-9)
+                    if float(np.dot(mean, e)) < TRACK_BREAK:
+                        # la traccia è passata a un altro volto: da qui comincia una traccia nuova
+                        tr.id = self._next_track
+                        self._next_track += 1
+                        tr.person, tr.emb_sum, tr.emb_n, tr.frames = -1, None, 0, 1
+                if tr.emb_n < 5 or tr.frames % 15 == 0:
+                    tr.emb_sum = e if tr.emb_sum is None else tr.emb_sum + e
+                    tr.emb_n += 1
         if tr.person < 0 and tr.emb_n >= 3:
             emb = tr.emb_sum / (np.linalg.norm(tr.emb_sum) + 1e-9)
             best, best_s = None, -1.0
@@ -322,6 +344,14 @@ class FaceAnalyzer:
                         break
             faces.append(obs)
 
+        # stacco d'inquadratura: le tracce aperte non continuano sull'immagine nuova, anche se
+        # il volto nuovo cade nello stesso punto (oratore → chi ascolta → oratore)
+        hist = _hist(rgb)
+        if self._hist is not None and cv2.compareHist(self._hist, hist, cv2.HISTCMP_BHATTACHARYYA) > CUT:
+            self._tracks = []
+            self.cuts.append(t)
+        self._hist = hist
+
         # inseguimento
         used = set()
         for obs in faces:
@@ -338,8 +368,8 @@ class FaceAnalyzer:
                 self._tracks.append(best)
             used.add(best.id)
             best.bbox, best.last_t = obs.bbox, t
-            obs.track = best.id
             self._assign_person(best, obs, w, h, dt)
+            obs.track = best.id
         ids = sorted({f.person for f in faces if f.person >= 0})
         for i, a in enumerate(ids):
             for b in ids[i + 1:]:

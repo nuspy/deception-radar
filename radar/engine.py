@@ -31,11 +31,12 @@ from .audio import prosody, stt
 from .audio.speakers import SpeakerClusters, embed
 from .audio.vad import StreamingVAD
 from .config import settings
-from .fusion.features import audio_features, text_features, video_features
+from .fusion.features import MIN_PRESENCE, audio_features, text_features, video_features
 from .fusion.scorer import LLM_FEATURES, Baseline, Scorer
 from .session import Session
 from .store import FaceLog
 from .text import claims as claim_split
+from .video import emotions
 from .video import events as vev
 from .video.face import BS, FaceAnalyzer
 from .video.mesh import encode_pts
@@ -89,6 +90,7 @@ class Analyzer:
         self.llm = llm
         self.scorer = Scorer(thresholds=(self.st.attention_threshold, self.st.lie_threshold))
         self.baseline = Baseline()
+        self.wbase = Baseline()
         self.log = FaceLog()
         self.face: FaceAnalyzer | None = None
         self.vad = StreamingVAD()
@@ -444,9 +446,23 @@ class Analyzer:
 
     def _make_claims(self, seg: dict, ws: list[dict]) -> None:
         prev_seg = next((s for s in reversed(self.segments[:seg["id"]]) if s.get("text")), None)
-        for k, group in enumerate(claim_split.split(ws)):
+        for k, group in enumerate(claim_split.split(ws, self.language)):
             text = claim_split.text_of(group)
             if not text:
+                continue
+            # il primo pezzo può continuare la frase del tratto prima (Whisper divide i tratti a metà frase)
+            last = self.claims[-1] if self.claims else None
+            if k == 0 and last is not None and last["spk"] == seg["spk"] \
+                    and claim_split.continues(last["words"], group, self.language):
+                with self.lock:
+                    last["words"] = last["words"] + group
+                    last["end"] = group[-1]["e"]
+                    last["text"] = claim_split.text_of(last["words"])
+                    last["status"] = "pending"
+                    # l'LLM rivede la frase intera
+                    last["llm_sent"] = False
+                self.emit({"type": "claim", "id": last["id"], "start": last["start"], "end": last["end"],
+                           "text": last["text"], "spk": last["spk"], "status": "pending"})
                 continue
             latency = None
             if k == 0 and prev_seg is not None and prev_seg["spk"] != seg["spk"]:
@@ -546,11 +562,85 @@ class Analyzer:
         m = means.get(spk)
         return m is not None and best > 0 and m >= 0.6 * best
 
+    def face_for_words(self, subj: int, a: float, b: float, words: list[dict]) -> tuple[bool, str]:
+        """Il volto del soggetto vale per queste parole? Solo se è inquadrato e, con altri volti
+        nell'immagine, se è chiaramente lui a muovere le labbra mentre si sentono le parole.
+        Altrimenti la frase si giudica dalla sola voce."""
+        total = self.log.frames_between(a, b)
+        if total == 0:
+            return False, ""
+        seen = self.log.persons_between(a, b)
+        if seen.get(subj, 0) / total < MIN_PRESENCE:
+            return False, "speaker not in view: voice only"
+        others = [p for p, n in seen.items() if p != subj and n / total >= 0.3]
+        if not others:
+            return True, ""
+
+        def lips(p: int) -> float:
+            S = self.log.series(p, a, b)
+            if len(S["t"]) < 8:
+                return 0.0
+            mouth = S["bs"][:, BS["jawOpen"]] + S["bs"][:, BS["mouthLowerDownLeft"]] + S["bs"][:, BS["mouthLowerDownRight"]]
+            talk = np.zeros(len(S["t"]))
+            for w in words:
+                talk[(S["t"] >= w["s"]) & (S["t"] <= w["e"])] = 1.0
+            corr = 0.0
+            if talk.std() > 0 and mouth.std() > 0:
+                corr = float(np.corrcoef(mouth, talk)[0, 1])
+            return float(mouth.std()) * (1.0 + max(0.0, corr))
+
+        mine = lips(subj)
+        best_other = max(lips(p) for p in others)
+        if mine > 0 and mine >= 1.6 * best_other:
+            return True, ""
+        return False, "several faces, speaker unclear: voice only"
+
+    def _loud_ref(self) -> float:
+        """Volume abituale del soggetto (dB mediani del parlato), ricalcolato quando arriva audio nuovo."""
+        n = len(self.pro_t)
+        cache = getattr(self, "_loud_cache", None)
+        if cache is None or cache[0] != n:
+            f0, db = self.prosody_between(0, float("inf"))
+            v = db[f0 > 0] if len(f0) == len(db) else db
+            self._loud_cache = (n, float(np.median(v)) if len(v) else 0.0)
+        return self._loud_cache[1]
+
+    def context_of(self, c: dict) -> str:
+        """In che situazione parla, frase per frase: un testo letto, un discorso preparato, un comizio,
+        un attacco, la risposta a una domanda (anche inattesa), una conversazione. Il contesto scelto a
+        mano nella GUI vince sempre."""
+        if c.get("context_set"):
+            return c["context_set"]
+        a, b = c["start"], c["end"]
+        subj = self.subject()
+        # occhi in basso per buona parte della frase: sta leggendo
+        if self.has_video and subj >= 0:
+            S = self.log.series(subj, a, b)
+            if len(S["t"]) >= 8:
+                down = (S["bs"][:, BS["eyeLookDownLeft"]] + S["bs"][:, BS["eyeLookDownRight"]]) / 2
+                if float(np.mean(down > 0.45)) >= 0.3:
+                    return "reading"
+        dialogue = any(x.get("role") == "other" for x in self.claims) or any(
+            not self.is_subject_speaker(s["spk"]) for s in self.segments)
+        f0, db = self.prosody_between(a, b)
+        v = db[f0 > 0] if len(f0) == len(db) else db
+        louder = (float(np.median(v)) - self._loud_ref()) if len(v) else 0.0
+        if c.get("latency") is not None:
+            return "answer"
+        if louder > 5.0:
+            return "attack" if dialogue else "rally"
+        return "conversation" if dialogue else "speech"
+
     def window_features(self, a: float, b: float, words: list[dict], text: str,
                         latency: float | None, tail: float, quality: dict | None = None) -> tuple[dict, dict, list]:
         subj = self.subject()
         feat, det, mic = {}, {}, []
+        use_face = False
         if self.has_video and subj >= 0:
+            use_face, note = self.face_for_words(subj, a, b, words)
+            if note:
+                det["video_note"] = note
+        if use_face:
             if self._gbase is None or not self._gbase.get("_frozen"):
                 self._refresh_person_baseline(subj)
             S = self.log.series(subj, a - 1.5, b + tail + 0.6)
@@ -598,32 +688,44 @@ class Analyzer:
         voiced = f0[f0 > 0]
         ba, bb = self._baseline_window()
         in_base = self.st.baseline_mode == "session" or a < bb
-        if in_base:
-            self.baseline.add(feat)
+        ctx = self.context_of(c)
+        if in_base and not self.baseline.frozen:
+            self.baseline.add(feat, ctx)
             if len(voiced):
                 self.baseline.values["_f0"].append(float(np.median(voiced)))
         # la frase dentro la base si confronta comunque con quella base
-        res = self.scorer.score(feat, det, self.baseline, prev=self._last_verdict, llm=c.get("llm"))
+        res = self.scorer.score(feat, det, self.baseline, prev=self._last_verdict, llm=c.get("llm"), context=ctx)
+        if in_base and not self.baseline.frozen:
+            # dal vivo il punteggio tipico si costruisce frase dopo frase
+            self._add_center(self.baseline, res["S_raw"], ctx)
         if c.get("llm"):
             feat_llm = dict(feat)
             for k in LLM_FEATURES:
                 if c["llm"].get(k) is not None:
                     feat_llm[k] = c["llm"][k]
             det_llm = {**det, **{k + "_why": c["llm"].get(k + "_why", "") for k in LLM_FEATURES}}
-            res = self.scorer.score(feat_llm, det_llm, self.baseline, prev=self._last_verdict, llm=c["llm"])
-        progress = []
-        tau = a + 1.0
-        while tau < b:
-            ws = [w for w in c["words"] if w["e"] <= tau]
-            pf, pd, _ = self.window_features(a, tau, ws, claim_split.text_of(ws), c.get("latency"), 0.0, quality={})
-            pr = self.scorer.score(pf, pd, self.baseline)
-            progress.append([round(tau, 2), pr["p"]])
-            tau += 0.5
+            res = self.scorer.score(feat_llm, det_llm, self.baseline, prev=self._last_verdict, llm=c["llm"],
+                                    context=ctx)
+        progress, peak = self._leaks(c, a, b, ctx)
+        # un segnale sfuggito a metà frase vale come avviso anche se il resto è calmo: per chi sa
+        # controllarsi è proprio la fuga di qualche secondo a contare (richiesta dell'utente)
+        if peak is not None and peak["res"]["p"] >= self.st.attention_threshold and peak["res"]["p"] > res["p"] + 0.03:
+            pk = peak["res"]
+            # le note fuori indice (parole, contenuto) restano quelle della frase intera
+            notes = {r["id"]: r for r in res["rows"] if r.get("info")}
+            res = {**pk,
+                   "rows": [notes.get(r["id"], r) if r.get("info") else r for r in pk["rows"]],
+                   "contribs": [x for x in pk["contribs"] if not x.get("info")] + [x for x in res["contribs"] if x.get("info")],
+                   "explanation": f"Leak at {_mmss(peak['start'])}–{_mmss(peak['end'])}: " + pk["explanation"]}
+            c["peak"] = {"start": round(peak["start"], 2), "end": round(peak["end"], 2), "p": pk["p"]}
+        else:
+            c.pop("peak", None)
         c.update({
             "status": "locked", "features": {k: round(float(v), 5) for k, v in feat.items()},
             "details": _jsonable(det), "verdict": {k: res[k] for k in ("p", "S", "label", "profile")},
             "rows": res["rows"], "zones": res["zones"], "contribs": res["contribs"],
             "explanation": res["explanation"], "progress": progress, "micro": mic, "in_baseline": in_base,
+            "context": res["context"],
         })
         self._last_verdict = res
         with self.lock:
@@ -638,6 +740,64 @@ class Analyzer:
         if self.llm is not None and (self.live or self._final_pass) and not c.get("llm_sent"):
             c["llm_sent"] = True
             self.q_llm.put(c["id"])
+
+    LEAK_WINDOW = 3.0
+    LEAK_STEP = 0.5
+
+    @staticmethod
+    def _add_center(base: Baseline, s_raw: float, ctx: str | None) -> None:
+        base.values["_S"].append(float(s_raw))
+        if ctx:
+            base.values[f"{ctx}|_S"].append(float(s_raw))
+
+    def _windows(self, c: dict, a: float, b: float):
+        """Le finestre di 3 s lungo la frase, con i loro segnali."""
+        W = self.LEAK_WINDOW
+        tau = a + W
+        while tau <= b + 1e-6:
+            lo = tau - W
+            ws = [w for w in c["words"] if w["s"] >= lo - 0.05 and w["e"] <= tau + 0.05]
+            pf, pd, _ = self.window_features(lo, tau, ws, claim_split.text_of(ws),
+                                             c.get("latency") if lo <= a + 1e-6 else None, 0.0, quality={})
+            yield lo, tau, pf, pd
+            tau += self.LEAK_STEP
+
+    def _leaks(self, c: dict, a: float, b: float, ctx: str | None) -> tuple[list, dict | None]:
+        """L'indice lungo la frase su finestre di 3 s (passo 0,5 s). Ogni punto è il minimo di due
+        finestre vicine: conta solo ciò che dura, non il fotogramma rumoroso. Ritorna la curva e il
+        picco (finestra, esito) se la frase è abbastanza lunga da averne."""
+        W, step = self.LEAK_WINDOW, self.LEAK_STEP
+        words = c["words"]
+        if b - a < W + step:
+            # frase breve: curva cumulativa per la vista, il verdetto resta quello della frase intera
+            progress, tau = [], a + 1.0
+            while tau < b:
+                ws = [w for w in words if w["e"] <= tau]
+                pf, pd, _ = self.window_features(a, tau, ws, claim_split.text_of(ws), c.get("latency"), 0.0, quality={})
+                progress.append([round(tau, 2), self.scorer.score(pf, pd, self.baseline, context=ctx)["p"]])
+                tau += step
+            return progress, None
+        # le finestre si confrontano con finestre della stessa lunghezza: in 3 s pause, ammiccamenti al
+        # minuto e variazione della voce hanno valori diversi da quelli di una frase intera
+        _, bb = self._baseline_window()
+        learn = not self.wbase.frozen and (self.st.baseline_mode == "session" or a < bb)
+        base = self.wbase if self.wbase.values else self.baseline
+        wins = []
+        for lo, tau, pf, pd in self._windows(c, a, b):
+            if learn:
+                self.wbase.add(pf, ctx)
+            r = self.scorer.score(pf, pd, base, prev=self._last_verdict, context=ctx)
+            if learn:
+                self._add_center(self.wbase, r["S_raw"], ctx)
+            wins.append((lo, tau, r))
+        progress = [[round(wins[0][1], 2), wins[0][2]["p"]]]
+        peak = None
+        for (lo1, t1, r1), (lo2, t2, r2) in zip(wins, wins[1:]):
+            low = r1 if r1["p"] <= r2["p"] else r2
+            progress.append([round(t2, 2), low["p"]])
+            if peak is None or low["p"] > peak["res"]["p"]:
+                peak = {"start": lo1, "end": t2, "res": low}
+        return progress, peak
 
     def _live_running(self) -> None:
         """Dal vivo, mentre il soggetto parla: indice parziale del tratto aperto."""
@@ -688,10 +848,14 @@ class Analyzer:
                     if c["llm"].get(k) is not None:
                         feat[k] = c["llm"][k]
                         det[k + "_why"] = c["llm"].get(k + "_why", "")
-                res = self.scorer.score(feat, det, self.baseline, llm=c["llm"])
-                c["verdict"] = {k: res[k] for k in ("p", "S", "label", "profile")}
-                c.update({"rows": res["rows"], "zones": res["zones"], "contribs": res["contribs"],
-                          "explanation": res["explanation"]})
+                res = self.scorer.score(feat, det, self.baseline, llm=c["llm"],
+                                        context=(c.get("context") or {}).get("id"))
+                # i valori degli LLM sono note fuori indice: cambiano solo le righe di nota, mai il
+                # verdetto (che può venire da una fuga a metà frase)
+                notes = {r["id"]: r for r in res["rows"] if r.get("info")}
+                c["rows"] = [notes.get(r["id"], r) if r.get("info") else r for r in (c.get("rows") or res["rows"])]
+                c["contribs"] = [x for x in (c.get("contribs") or []) if not x.get("info")] + \
+                    [x for x in res["contribs"] if x.get("info")]
             if upd.get("explanation_llm"):
                 c["explanation_llm"] = upd["explanation_llm"]
             self.stages["llm"].tick(time.perf_counter() - t0, upd.get("_route", ""))
@@ -774,6 +938,8 @@ class Analyzer:
         """Parte dalla linea di base e dai pesi personali di un profilo (se c'è)."""
         self.profile_id = profile_id
         self.baseline = Baseline()
+        # base delle finestre di 3 s (fughe a metà frase): si confrontano con finestre, non con frasi
+        self.wbase = Baseline()
         self.scorer.signal_mult = {}
         if not profile_id:
             return
@@ -821,14 +987,37 @@ class Analyzer:
             subj = self.subject()
             for seg in self.segments:
                 self._vote_speaker(seg, subj)
-        if self.st.baseline_mode == "session":
-            # la base è fatta di tutte le frasi del soggetto
-            for c in self.claims:
-                if self.is_subject_speaker(c["spk"]):
-                    feat, _, _ = self.window_features(c["start"], c["end"], c["words"], c["text"],
-                                                      c.get("latency"), self.st.tail_seconds)
-                    self.baseline.add(feat)
-            self.baseline.frozen = True
+        # a posteriori la base si conosce tutta: si costruisce prima di giudicare qualunque frase,
+        # altrimenti le prime frasi si confrontano solo con sé stesse e con i valori generici
+        for c in self.claims:
+            c["role"] = "subject" if self.is_subject_speaker(c["spk"]) else "other"
+        _, bb = self._baseline_window()
+        seen = []
+        for c in self.claims:
+            if c["role"] != "subject" or (self.st.baseline_mode != "session" and c["start"] >= bb):
+                continue
+            feat, det, _ = self.window_features(c["start"], c["end"], c["words"], c["text"],
+                                                c.get("latency"), self.st.tail_seconds)
+            ctx = self.context_of(c)
+            self.baseline.add(feat, ctx)
+            wins = []
+            if c["end"] - c["start"] >= self.LEAK_WINDOW + self.LEAK_STEP:
+                wins = [(pf, pd) for _, _, pf, pd in self._windows(c, c["start"], c["end"])]
+                for pf, _ in wins:
+                    self.wbase.add(pf, ctx)
+            seen.append((ctx, feat, det, wins))
+            f0, _ = self.prosody_between(c["start"], c["end"])
+            voiced = f0[f0 > 0]
+            if len(voiced):
+                self.baseline.values["_f0"].append(float(np.median(voiced)))
+        self.baseline.frozen = True
+        self.wbase.frozen = True
+        # punteggio tipico della persona (in generale e per contesto), a base completa: è il centro
+        # attorno a cui si allarga la scala appiattita dalla recitazione
+        for ctx, feat, det, wins in seen:
+            self._add_center(self.baseline, self.scorer.score(feat, det, self.baseline, context=ctx)["S_raw"], ctx)
+            for pf, pd in wins:
+                self._add_center(self.wbase, self.scorer.score(pf, pd, self.wbase, context=ctx)["S_raw"], ctx)
         for c in self.claims:
             self.finalize_claim(c)
 
@@ -856,6 +1045,16 @@ class Analyzer:
             "n_speakers": len(self.clusters.centroids),
         })
         s.write_json("evidence.json", self.evidence())
+
+    def others_view(self) -> list[dict]:
+        """Emozioni visibili delle altre persone; dal vivo si rifanno al massimo ogni due secondi."""
+        now = time.monotonic()
+        cache = getattr(self, "_others_cache", None)
+        if cache is not None and (now - cache[0] < 2.0 or cache[1] == len(self.log)):
+            return cache[2]
+        out = emotions.others(self.log, self.subject())
+        self._others_cache = (now, len(self.log), out)
+        return out
 
     def identity(self) -> dict:
         """Impronte del soggetto (volto SFace, voce WavLM): servono ai profili delle persone."""
@@ -889,7 +1088,7 @@ class Analyzer:
     def claim_public(self, c: dict) -> dict:
         keys = ("id", "seg", "spk", "start", "end", "text", "status", "role", "verdict", "rows", "zones",
                 "explanation", "explanation_llm", "explanation_detail", "progress", "latency", "in_baseline",
-                "llm", "micro", "external_check", "note", "judgement", "human")
+                "llm", "micro", "external_check", "note", "judgement", "human", "context", "context_set", "peak")
         return {k: c.get(k) for k in keys if k in c}
 
     def claim_full(self, c: dict) -> dict:
@@ -898,6 +1097,10 @@ class Analyzer:
             if k in c:
                 d[k] = c[k]
         return d
+
+
+def _mmss(t: float) -> str:
+    return f"{int(t // 60)}:{int(t % 60):02d}"
 
 
 def _jsonable(d: dict) -> dict:

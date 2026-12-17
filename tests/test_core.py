@@ -19,6 +19,56 @@ def test_claim_split_on_punctuation_pause_and_speaker():
     assert texts == ["I was there.", "Then we left", "home again now", "Who are you?"]
 
 
+def test_fragments_of_one_sentence_are_joined():
+    # «… from dishwashers and refrigerators. To fix the military hardware, because …»: una frase sola
+    w = lambda t, s, e: {"w": t, "s": s, "e": e, "spk": 0}
+    a = [w("The", 0, .2), w("military", .2, .6), w("is", .6, .7), w("taking", .7, 1), w("chips", 1, 1.3),
+         w("from", 1.3, 1.5), w("dishwashers.", 1.5, 2.2)]
+    b = [w("To", 2.7, 2.8), w("fix", 2.8, 3), w("the", 3, 3.1), w("hardware,", 3.1, 3.6), w("because", 3.7, 4),
+         w("there", 4, 4.1), w("are", 4.1, 4.2), w("no", 4.2, 4.3), w("chips.", 4.3, 4.8)]
+    assert cl.continues(a, b, "en")
+    assert [cl.text_of(g) for g in cl.split(a + b, "en")] == [cl.text_of(a + b)]
+    # una frase compiuta seguita da un'altra non si unisce
+    c = [w("Russia's", 5.2, 5.6), w("industry", 5.6, 6), w("is", 6, 6.1), w("in", 6.1, 6.2), w("tatters.", 6.2, 6.8)]
+    assert not cl.continues(a + b, c, "en")
+
+
+def test_context_baseline_and_sensitivity():
+    s = Scorer(thresholds=(0.5, 0.65))
+    base = Baseline()
+    for v in (0.1, 0.12, 0.09, 0.11):
+        base.add({"avert_frac": v}, "speech")
+    for v in (0.7, 0.75, 0.72, 0.68):
+        base.add({"avert_frac": v}, "reading")
+    # chi legge guarda in basso: rispetto a quando legge, 0.72 è normale
+    c_read, _, n = base.stats("avert_frac", [0.2, 0.15], 3, 3, "reading")
+    assert n == 4 and c_read > 0.5
+    feat = {"avert_frac": 0.72}
+    s_read = s.score(feat, {}, base, context="reading")["S"]
+    s_speech = s.score(feat, {}, base, context="speech")["S"]
+    assert s_read < 0.05 < s_speech
+    # chi legge sopprime i segnali: la stessa micro-espressione sfuggita pesa di più
+    b2 = Baseline()
+    for _ in range(4):
+        b2.add({"micro_count": 0.0})
+    leak = {"micro_count": 2.0}
+    assert s.score(leak, {}, b2, context="reading")["p"] > s.score(leak, {}, b2, context="conversation")["p"]
+    # ma la scala è appiattita al centro da entrambi i lati: attorno al punteggio tipico della persona
+    # quando legge, sopra sale e sotto scende
+    for v in (0.6, 0.65, 0.7):
+        b2.values["reading|_S"].append(v)
+    assert abs(s.center(b2, "reading") - 0.65) < 1e-9
+    hi = s.score(leak, {}, b2, context="reading")
+    assert hi["S"] > hi["S_raw"] > 0.65
+    b3 = Baseline()
+    for _ in range(4):
+        b3.add({"micro_count": 0.0, "blink_rate": 20.0})
+    for v in (1.5, 1.6, 1.7):
+        b3.values["reading|_S"].append(v)
+    lo = s.score({"micro_count": 1.0}, {}, b3, context="reading")
+    assert lo["S_raw"] < 1.6 and lo["S"] < lo["S_raw"]
+
+
 def test_language_features_count_hedges_and_repeats():
     f = lang.features("I think I I probably did, honestly, something like that", "en")
     assert f["hedges_n"] >= 2 and f["boosters_n"] == 1 and f["corrections_n"] >= 1 and f["vague_n"] >= 1

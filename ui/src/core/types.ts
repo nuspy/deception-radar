@@ -62,6 +62,15 @@ export interface Word {
   seg?: number;
 }
 
+/** Un'altra persona inquadrata: riquadro (×10000) ed emozione visibile. Mai nell'indice. */
+export interface OtherFace {
+  t: number;
+  p: number;
+  bbox: number[];
+  label: string;
+  score: number;
+}
+
 export interface MicroEvt {
   start: number;
   end: number;
@@ -103,6 +112,12 @@ export interface Claim {
   contribs?: Contrib[];
   features?: Record<string, number>;
   details?: Record<string, unknown>;
+  /** situazione in cui parla (letto, discorso, comizio, risposta…) con la sensibilità usata */
+  context?: { id: string | null; label: string; gain: number };
+  /** contesto scelto a mano (null = automatico) */
+  context_set?: string | null;
+  /** fuga a metà frase: la finestra di 3 s con l'indice più alto, se supera quello della frase intera */
+  peak?: { start: number; end: number; p: number };
 }
 
 export interface Meta {
@@ -121,6 +136,8 @@ export interface Meta {
   tail: number;
   created?: number;
   has_video?: boolean;
+  /** contesti delle frasi che si possono scegliere a mano: id → nome */
+  contexts?: Record<string, string>;
 }
 
 export interface TimelineJSON {
@@ -134,6 +151,7 @@ export interface TimelineJSON {
   speakers: Record<string, boolean>;
   claims: Claim[];
   micro: MicroEvt[];
+  others?: OtherFace[];
   blinks: { start: number; end: number; peak: number }[];
   pcurve: [number, number][];
   live: boolean;

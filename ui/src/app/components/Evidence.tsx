@@ -65,8 +65,8 @@ export function HumanRating({ c, sid, readOnly }: { c: Claim; sid?: string; read
   );
 }
 
-export function ClaimDetail({ c, sid, onSeek, rewind, readOnly }: { c: Claim; sid?: string; onSeek?: (t: number) => void;
-  rewind: number; readOnly?: boolean }) {
+export function ClaimDetail({ c, sid, onSeek, rewind, readOnly, contexts }: { c: Claim; sid?: string; onSeek?: (t: number) => void;
+  rewind: number; readOnly?: boolean; contexts?: Record<string, string> }) {
   const [note, setNote] = useState(c.note ?? "");
   const [judgement, setJudgement] = useState(c.judgement ?? null);
   const contribs = (c.contribs ?? []).filter((x) => x.e > 0).sort((a, b) => (b.w ?? 0) - (a.w ?? 0));
@@ -86,6 +86,21 @@ export function ClaimDetail({ c, sid, onSeek, rewind, readOnly }: { c: Claim; si
       {c.explanation_detail && <p style={{ margin: 0, whiteSpace: "pre-line" }}>{c.explanation_detail}</p>}
       {c.explanation_llm && <p style={{ margin: 0 }}>{c.explanation_llm}</p>}
       <p style={{ margin: 0 }} className={c.explanation_llm ? "muted" : undefined}>{c.explanation}</p>
+      {c.context?.id && (
+        <div className="ctx-line">
+          <span className="mono">Context: {c.context.label} · sensitivity ×{c.context.gain.toFixed(1)}</span>
+          {c.context.gain > 1 && <span className="muted"> · read or rehearsed delivery flattens the scale at the centre, hiding both deceptive and sincere cues: deviations from this person's usual level are widened both ways</span>}
+          {!readOnly && sid && contexts && (
+            <label className="ctx-pick">
+              <span>Speaking context</span>
+              <select aria-label="Speaking context" value={c.context_set ?? ""} onChange={(e) => save({ context_set: e.target.value || null })}>
+                <option value="">Automatic ({c.context.label})</option>
+                {Object.entries(contexts).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
       {contribs.length > 0 && (
         <table className="contribs">
           <thead>
@@ -113,6 +128,13 @@ export function ClaimDetail({ c, sid, onSeek, rewind, readOnly }: { c: Claim; si
         <div className="ext-box">
           <h4>Content plausibility · {(c.llm as any).plausibility}/100 · not in index</h4>
           <div>{String((c.llm as any).implausibility_why || "").replace(/^content plausibility \d+\/100:\s*/, "")}</div>
+          {((c.llm as any).plausibility_parts || []).length > 1 && (
+            <ul className="plaus-parts">
+              {((c.llm as any).plausibility_parts as { text: string; plausibility: number }[]).map((p, i) => (
+                <li key={i}><span className="mono">{p.plausibility}/100</span> {p.text}</li>
+              ))}
+            </ul>
+          )}
           {((c.llm as any).plausibility_assumptions || []).length > 0 && (
             <div className="muted" style={{ fontSize: "0.85rem", marginTop: 6 }}>
               Assumptions: {((c.llm as any).plausibility_assumptions as string[]).join("; ")}</div>
@@ -228,7 +250,7 @@ export function Evidence({ tl, sid, onSeek }: { tl: Timeline; sid: string; onSee
               <span className="ev-text">{c.text}</span>
               <LabelPill label={c.verdict?.label} p={c.verdict?.p} />
             </button>
-            {open === c.id && <ClaimDetail c={c} sid={sid} onSeek={onSeek} rewind={tl.meta.rewind ?? 3} />}
+            {open === c.id && <ClaimDetail c={c} sid={sid} onSeek={onSeek} rewind={tl.meta.rewind ?? 3} contexts={tl.meta.contexts} />}
           </article>
         ))}
       </div>

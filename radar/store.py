@@ -119,6 +119,17 @@ class FaceLog:
                 "bbox": np.stack([self.r_bbox[r] for r in rows]),
             }
 
+    def persons_between(self, a: float, b: float) -> dict[int, int]:
+        """Quanti fotogrammi ha ciascuna persona tra `a` e `b`."""
+        with self.lock:
+            out = {}
+            for p, rows in self.by_person.items():
+                ts = [self.r_t[r] for r in rows]
+                n = bisect.bisect_right(ts, b) - bisect.bisect_left(ts, a)
+                if n:
+                    out[p] = n
+            return out
+
     def frames_between(self, a: float, b: float) -> int:
         with self.lock:
             return bisect.bisect_right(self.frame_t, b) - bisect.bisect_left(self.frame_t, a)

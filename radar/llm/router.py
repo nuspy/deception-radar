@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import threading
 
@@ -57,6 +58,9 @@ def describe(func: str) -> dict:
 
 
 def configured(func: str) -> bool:
+    # RADAR_NO_LLM=1: nessuna chiamata a LLM o agenti (prove senza LLM, macchina con poca memoria)
+    if os.environ.get("RADAR_NO_LLM"):
+        return False
     return describe(func).get("configured", False)
 
 

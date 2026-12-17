@@ -81,9 +81,31 @@
   azzurro elettrico sui tratti di chi dice il vero (prima era bianca con zone rosse).
 - 17/12/2026 — Radar più severo: soglie 0,50 (attenzione) e 0,65 (menzogna), curva più ripida
   (b 3,1, prove da 0,8 deviazioni). Il discorso di prova passa da 5 a 10 frasi segnalate su 21.
-- 17/12/2026 — Domanda aperta, solo analizzata: frasi spezzate da Whisper (es. chip dalle
-  lavastoviglie + «per riparare l'hardware militare»). Proposta: riunire i frammenti che continuano
-  la frase prima e far valutare all'LLM le singole parti. Da fare solo se l'utente lo chiede.
+- 17/12/2026 — Frasi spezzate da Whisper: i frammenti che continuano la frase (scopo, causa,
+  complemento, frammento corto che comincia con «From…», «And…») si riuniscono in un'affermazione sola.
+  La plausibilità giudica le parti e la loro coerenza; l'insieme non vale più della parte più debole.
+- 17/12/2026 — Altri volti: stacchi d'inquadratura riconosciuti e identità controllata lungo la
+  traccia (prima un ascoltatore inquadrato a 0:50 veniva preso per l'oratrice). Il volto vale per la
+  frase solo se chi parla è inquadrato e, con più volti, se è chiaro che muove lui le labbra;
+  altrimenti solo la voce («VOICE ONLY»). Sugli altri volti un'etichetta con l'emozione visibile
+  (dubbio, incredulità, rabbia, gioia, speranza, fiducia…), mai nell'indice.
+- 17/12/2026 — Linea di base completa prima di giudicare (a posteriori): le prime frasi non si
+  confrontano più solo con sé stesse.
+- 17/12/2026 — Contesto di ogni frase (testo letto, discorso preparato, comizio, attacco, risposta,
+  domanda inattesa, conversazione), parametrizzato in signals.json: base per contesto, pesi per riga
+  (meno peso a ciò che la lettura altera da sé, più peso ai segnali difficili da controllare) e
+  sensibilità. Scelta manuale nella scheda della frase.
+- 17/12/2026 — Testo letto o recitato: la scala è appiattita al centro da entrambi i lati (copre le
+  fughe e anche le emozioni sincere). Si allarga attorno al punteggio tipico della persona in quel
+  contesto (×1,6 letto, ×1,3 discorso): sopra sale, sotto scende. Scartate due prove precedenti:
+  avvicinare l'indice al 50% e partire da un minimo.
+- 17/12/2026 — Le fughe a metà frase si confrontano con finestre di 3 s della stessa persona, non con
+  frasi intere (le pause di un elenco in 3 s non sono paragonabili a quelle di una frase). Le risposte
+  degli LLM non cambiano più il verdetto (prima cancellavano il picco).
+- 17/12/2026 — Discorso di prova ripubblicato su tadamoo.com/deception-radar/the-speech.html:
+  8 LIE, 2 UNCERTAIN, 5 GENUINE su 15 affermazioni intere.
+- 17/12/2026 — Fughe a metà frase: indice su finestre di 3 s; il verdetto è il picco che dura almeno
+  due finestre, se supera quello della frase intera («Leak at 0:51–0:54»).
 
 ## Altri progetti aperti
 

@@ -54,6 +54,23 @@ le zone del volto coinvolte e l'andamento dell'indice durante la frase. La rete 
 man mano che i tratti si avvicinano alla menzogna e azzurro elettrico sui tratti di chi dice il vero.
 Soglie predefinite: 0,50 per «ATTENTION RAISED», 0,65 per il verdetto (Impostazioni).
 
+Altre regole dell'analisi:
+- **Affermazioni intere**: i frammenti che Whisper divide a metà frase («… dai frigoriferi. Per
+  riparare l'hardware militare, perché …») si riuniscono in un'affermazione sola.
+- **Chi parla**: il volto conta solo se chi parla è inquadrato e, con più volti, se è chiaramente lui
+  a muovere le labbra; altrimenti la frase si giudica dalla voce («VOICE ONLY»). Gli altri volti hanno
+  un'etichetta con l'emozione visibile (dubbio, incredulità, rabbia, gioia…), fuori indice. Gli stacchi
+  d'inquadratura chiudono le tracce dei volti.
+- **Contesto** (`contexts` in `radar/assets/signals.json`): testo letto, discorso preparato, comizio,
+  attacco, risposta, domanda inattesa, conversazione. La frase si confronta con la base della persona
+  nello stesso contesto; ogni contesto ha pesi per riga e una sensibilità (`gain`). La recitazione
+  appiattisce la scala al centro da entrambi i lati: la scala si allarga attorno al punteggio tipico
+  della persona in quel contesto, così le fughe salgono e i tratti sinceri scendono. Il contesto si
+  può scegliere a mano nella scheda della frase.
+- **Fughe**: l'indice scorre su finestre di 3 s, confrontate con finestre della stessa persona; un
+  picco che dura almeno due finestre diventa il verdetto della frase («Leak at 0:51–0:54»).
+- **Linea di base**: a posteriori si costruisce tutta prima di giudicare la prima frase.
+
 ## Sorgenti
 
 - **File** (trascina nella GUI) e **video online** (YouTube, Facebook, X, TikTok… con yt-dlp).
