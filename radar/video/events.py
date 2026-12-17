@@ -99,6 +99,8 @@ def detect_micro(t: np.ndarray, bs: np.ndarray, speaking: np.ndarray | None = No
         return []
     fps = (len(t) - 1) / max(1e-6, t[-1] - t[0])
     med_n = int(round(fps * 1.0))
+    # in un sorriso gli occhi si stringono e le guance salgono: lì non sono micro-espressioni
+    smile = (bs[:, BS["mouthSmileLeft"]] + bs[:, BS["mouthSmileRight"]]) / 2
     out = []
     for name, (names, zone, is_mouth) in MICRO_CHANNELS.items():
         x = channel(bs, names)
@@ -120,6 +122,8 @@ def detect_micro(t: np.ndarray, bs: np.ndarray, speaking: np.ndarray | None = No
             if is_mouth and speaking is not None and speaking[i0:i1].any():
                 continue
             k = i0 + int(np.argmax(seg))
+            if name in ("eye squint", "cheek raise") and smile[max(0, i0 - 3):i1 + 3].max() > 0.3:
+                continue
             out.append({"start": float(t[i0]), "end": float(t[min(i1, len(t) - 1)]),
                         "apex": float(t[k]), "kind": name, "zone": zone,
                         "amp": float(seg.max()), "dur": float(dur)})

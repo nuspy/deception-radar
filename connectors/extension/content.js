@@ -2,6 +2,8 @@
 (() => {
   if (window.__argusContent) return;
   window.__argusContent = true;
+  // segno visibile anche dalla pagina: lo script dell'estensione è attivo qui
+  document.documentElement.dataset.argusExtension = "1";
   let pc = null;
   let marked = null;
 

@@ -44,7 +44,15 @@
 - 17/12/2026 — Estensione Chrome/Edge, connettori Zoom RTMS e Attendee, app Flutter e Argus Lite scritti.
 - 17/12/2026 — Valutazione umana a cinque cursori, profili delle persone, regola delle fonti indipendenti
   nel riscontro.
-- 17/12/2026 — 9 test di base del motore passati.
+- 17/12/2026 — 10 test di base del motore passati.
+- 17/12/2026 — Primo giro di prove dalla GUI: 13 passate su 16. Corretti: verdetto che spariva subito
+  quando la frase dopo cominciava, prova della webcam che contava i fotogrammi sbagliati.
+- 17/12/2026 — Secondo giro: trovato e corretto un errore vero, `session.json` non si poteva sostituire
+  su Windows mentre un'altra richiesta lo leggeva; ora c'è un lucchetto per file e si riprova.
+- 17/12/2026 — Corretti anche: rete del volto che restava congelata dal vivo quando il volto usciva,
+  micro-espressioni «strizzare gli occhi» contate durante i sorrisi, menu tagliati nella pagina delle strade.
+- 17/12/2026 — Compilazione Android: la cache Gradle condivisa (D:\Cache\gradle) si blocca su un controllo
+  di file; l'app usa una cache sua in E:\Dev\gradle-home-deception-radar.
 
 ## Decisioni già prese
 

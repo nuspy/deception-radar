@@ -367,8 +367,14 @@ def t_window(run: Run, page, mob):
         t0 = time.time()
         btn.click()
         call = run.find_call(t0, "POST", "/api/sessions", 20)
-        check(call["body"]["kind"] == "window" and call["body"]["pid"] == play.pid and call["body"]["audio"] is True,
-              f"corpo: {call['body']}")
+        # ffplay può partire da un lanciatore (scoop): la finestra è di un processo figlio
+        import psutil
+        try:
+            family = {play.pid} | {c.pid for c in psutil.Process(play.pid).children(recursive=True)}
+        except psutil.Error:
+            family = {play.pid}
+        check(call["body"]["kind"] == "window" and call["body"]["pid"] in family and call["body"]["audio"] is True
+              and call["body"]["title"] == "E2E player", f"corpo: {call['body']} (processi del player: {family})")
         page.wait_for_url("**/#/s/*", timeout=20000)
         sid = page.url.split("#/s/")[1]
         page.wait_for_timeout(25000)
@@ -433,9 +439,12 @@ def t_factcheck(run: Run, page, mob):
 def t_human(run: Run, page, mob):
     sid = run.state["sid"]
     page.goto(BASE + f"/#/s/{sid}")
+    page.reload()
     page.wait_for_selector(".panel .status")
     page.get_by_role("tab", name="Evidence index").click()
-    page.locator(".ev .ev-head").first.click()
+    head = page.locator(".ev .ev-head").first
+    if head.get_attribute("aria-expanded") != "true":
+        head.click()
     t0 = time.time()
     page.get_by_label("Rate “Knowing lie”").first.check()
     c1 = run.find_call(t0, "PATCH", f"/api/sessions/{sid}/claims/")
@@ -453,7 +462,9 @@ def t_human(run: Run, page, mob):
     img = run.shot(page, "T17_human", True)
     page.reload()
     page.get_by_role("tab", name="Evidence index").click()
-    page.locator(".ev .ev-head").first.click()
+    head = page.locator(".ev .ev-head").first
+    if head.get_attribute("aria-expanded") != "true":
+        head.click()
     val = page.get_by_label("Knowing lie, 0 to 100").first.input_value()
     check(val == "80", f"dopo il ricaricamento: {val}")
     return {"images": [img]}

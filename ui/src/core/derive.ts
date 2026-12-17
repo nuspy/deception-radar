@@ -79,7 +79,9 @@ export function deriveState(tl: Timeline, t: number, live = false): ViewState {
     if (c.start <= t && t <= c.end) active = c;
     if (c.end < t && c.verdict && (!last || c.end > last.end)) last = c;
   }
-  const frame = live ? tl.latestFrame() : tl.frameAt(t);
+  // dal vivo l'ultimo volto vale solo se è recente: se esce dall'inquadratura la rete sparisce
+  const lf = live ? tl.latestFrame() : null;
+  const frame = live ? (lf && tl.head - lf.t < 0.5 ? lf : null) : tl.frameAt(t);
   const zones: Record<string, number> = {};
   // micro-espressioni: la zona si accende per un attimo
   for (const m of tl.micro) {

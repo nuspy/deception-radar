@@ -13,7 +13,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -113,7 +112,10 @@ class _RadarHomeState extends State<RadarHome> {
 
   Future<void> _boot() async {
     try {
-      await [Permission.camera, Permission.microphone].request();
+      // fotocamera e microfono: su Android li chiede l'attività nativa, su iOS il WebView al primo uso
+      try {
+        await _link.invokeMethod<bool>('requestMedia');
+      } catch (_) {}
       await _server.start();
       final params = WebViewPlatform.instance is WebKitWebViewPlatform
           ? WebKitWebViewControllerCreationParams(

@@ -1,17 +1,25 @@
-# deception_radar
+# Deception Radar per telefono
 
-Deception Radar: camera for Argus on the PC, or on-device analysis.
+Guscio Flutter intorno alla pagina mobile del radar (`ui/src/mobile`, compilata in `ui/dist-mobile`).
 
-## Getting Started
+- La pagina è servita dall'app stessa su `127.0.0.1`: per il WebView è un contesto sicuro, quindi
+  fotocamera e microfono funzionano senza https.
+- **Stream to Argus**: la fotocamera del telefono manda video e audio al motore sul PC (WebRTC);
+  sullo schermo la console compatta del motore.
+- **Argus Lite**: analisi sul telefono, senza PC. Volto con MediaPipe per il web (incluso nell'app,
+  funziona offline), voce in WebAudio, parole dal riconoscimento vocale del telefono (`speech_to_text`),
+  stessa fusione e stessi pesi del motore (`radar/assets/signals.json`). A fine analisi la
+  registrazione si può mandare al PC per l'analisi completa.
+- **Abbinamento**: «Scan the code on the PC» legge il codice QR della pagina iniziale del radar
+  (`deceptionradar://pair?engine=…`). Il codice letto con la fotocamera di sistema apre l'app già
+  abbinata (Android). In alternativa si scrive l'indirizzo, per esempio quello Tailscale del PC.
 
-This project is a starting point for a Flutter application.
+## Compilare
 
-A few resources to get you started if this is your first Flutter project:
+```powershell
+powershell -File tools\build_mobile.ps1          # pagina mobile + APK di release (firmato con la chiave di debug)
+adb install -r mobile\build\app\outputs\flutter-apk\app-release.apk
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+iOS: il progetto è pronto (permessi in `ios/Runner/Info.plist`, schema `deceptionradar`), ma si
+compila solo su un Mac con Xcode (`flutter build ios`).

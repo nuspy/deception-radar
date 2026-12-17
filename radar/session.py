@@ -26,6 +26,33 @@ from . import DISCLAIMER, ENGINE_NAME, ENGINE_VERSION, __version__
 from .config import DATA_DIR, settings
 
 _db_lock = threading.Lock()
+_file_locks: dict[str, threading.Lock] = {}
+_file_locks_guard = threading.Lock()
+
+
+def _lock_for(path: Path) -> threading.Lock:
+    with _file_locks_guard:
+        return _file_locks.setdefault(str(path), threading.Lock())
+
+
+def _replace(tmp: Path, dest: Path) -> None:
+    """Sostituzione atomica; su Windows un lettore che ha il file aperto la fa fallire per un attimo."""
+    for k in range(40):
+        try:
+            tmp.replace(dest)
+            return
+        except PermissionError:
+            time.sleep(0.025 * (k + 1))
+    tmp.replace(dest)
+
+
+def _read_text(path: Path) -> str:
+    for k in range(40):
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError:
+            time.sleep(0.025 * (k + 1))
+    return path.read_text(encoding="utf-8")
 
 
 def _slug(text: str) -> str:
@@ -50,7 +77,8 @@ class Session:
         self.meta: dict = {}
         p = self.dir / "session.json"
         if p.is_file():
-            self.meta = json.loads(p.read_text(encoding="utf-8"))
+            with _lock_for(p):
+                self.meta = json.loads(_read_text(p))
 
     @classmethod
     def create(cls, name: str, source_kind: str, source: str, extra: dict | None = None) -> "Session":
@@ -80,25 +108,44 @@ class Session:
         return (self.dir / "session.json").is_file()
 
     def save_meta(self) -> None:
-        tmp = self.dir / "session.json.tmp"
-        tmp.write_text(json.dumps(self.meta, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.dir / "session.json")
+        dest = self.dir / "session.json"
+        with _lock_for(dest):
+            tmp = self.dir / f"session.json.{threading.get_ident()}.tmp"
+            tmp.write_text(json.dumps(self.meta, indent=2, ensure_ascii=False), encoding="utf-8")
+            _replace(tmp, dest)
         self._index()
 
     def set(self, **kw) -> None:
-        self.meta.update(kw)
-        self.save_meta()
+        """Cambia solo i campi indicati, partendo dal file: il motore e le richieste della GUI
+        hanno ognuno il suo oggetto sessione e non devono cancellarsi i campi a vicenda."""
+        dest = self.dir / "session.json"
+        with _lock_for(dest):
+            if dest.is_file():
+                try:
+                    disk = json.loads(_read_text(dest))
+                    # vince il file per i campi che ha; restano i campi solo locali
+                    self.meta = {**self.meta, **disk}
+                except ValueError:
+                    pass
+            self.meta.update(kw)
+            tmp = self.dir / f"session.json.{threading.get_ident()}.tmp"
+            tmp.write_text(json.dumps(self.meta, indent=2, ensure_ascii=False), encoding="utf-8")
+            _replace(tmp, dest)
+        self._index()
 
     def read_json(self, name: str, default=None):
         p = self.dir / name
         if not p.is_file():
             return default
-        return json.loads(p.read_text(encoding="utf-8"))
+        with _lock_for(p):
+            return json.loads(_read_text(p))
 
     def write_json(self, name: str, data) -> None:
-        tmp = self.dir / (name + ".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.dir / name)
+        dest = self.dir / name
+        with _lock_for(dest):
+            tmp = self.dir / f"{name}.{threading.get_ident()}.tmp"
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            _replace(tmp, dest)
         if name == "evidence.json":
             self._index()
 

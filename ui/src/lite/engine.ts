@@ -225,7 +225,10 @@ export class LiteEngine {
           let peak = 0, kp = i;
           while (j < r.length && r[j] > thr / 2) { if (r[j] > peak) { peak = r[j]; kp = j; } j++; }
           const dur = fr[Math.min(j, fr.length - 1)].t - fr[i].t;
-          if (peak >= thr && dur >= 0.1 && dur <= 0.5 && !(mouth && speaking(fr[i].t))) {
+          // in un sorriso gli occhi si stringono: lì non è una micro-espressione
+          const smiling = kind === "eye squint" && fr.slice(Math.max(0, i - 3), j + 3)
+            .some((f) => (f.bs[BS.mouthSmileLeft] + f.bs[BS.mouthSmileRight]) / 2 > 0.3);
+          if (peak >= thr && dur >= 0.1 && dur <= 0.5 && !(mouth && speaking(fr[i].t)) && !smiling) {
             out.push({ start: fr[i].t, end: fr[Math.min(j, fr.length - 1)].t, apex: fr[kp].t, kind, zone, amp: peak, dur });
           }
           i = j;
