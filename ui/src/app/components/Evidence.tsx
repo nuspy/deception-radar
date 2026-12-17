@@ -1,0 +1,256 @@
+// L'indice delle evidenze: le affermazioni con esito, filtrabili, da rivedere e annotare.
+import { useMemo, useState } from "react";
+import type { Claim } from "../../core/types";
+import type { Timeline } from "../../core/timeline";
+import { fmtTime } from "../../core/derive";
+import { api } from "../api";
+import { LabelPill } from "./common";
+
+const ROWS = [
+  ["", "All signals"], ["voice", "Voice"], ["rhythm", "Speech rhythm"], ["gaze", "Gaze"], ["blink", "Blink"],
+  ["micro", "Micro-expression"], ["face", "Expression"], ["head", "Head"], ["hands", "Hands"], ["pulse", "Pulse"],
+  ["language", "Language"], ["consistency", "Consistency"],
+];
+
+const OUTCOME_LABEL: Record<string, string> = {
+  contradicted: "Contradicted", confirmed: "Confirmed", mixed: "Mixed", "no public record": "No public record",
+  "appears invented": "Appears invented", error: "Check failed",
+};
+
+export function ClaimDetail({ c, sid, onSeek, rewind, readOnly }: { c: Claim; sid?: string; onSeek?: (t: number) => void;
+  rewind: number; readOnly?: boolean }) {
+  const [note, setNote] = useState(c.note ?? "");
+  const [judgement, setJudgement] = useState(c.judgement ?? null);
+  const contribs = (c.contribs ?? []).filter((x) => x.e > 0).sort((a, b) => (b.w ?? 0) - (a.w ?? 0));
+  const maxW = Math.max(0.01, ...contribs.map((x) => x.w ?? 0));
+  const save = (fields: Record<string, unknown>) => sid && api.patch(`/api/sessions/${sid}/claims/${c.id}`, fields).catch(() => undefined);
+  const ext = c.external_check;
+  return (
+    <div className="ev-body">
+      {onSeek && (
+        <div className="row">
+          <button className="btn small" onClick={() => onSeek(Math.max(0, c.start - rewind))}>
+            Replay from {rewind}s before
+          </button>
+          <span className="muted mono">{fmtTime(c.start)}–{fmtTime(c.end)} · profile control {c.verdict?.profile.control.toFixed(2)} / improvised {c.verdict?.profile.improv.toFixed(2)}</span>
+        </div>
+      )}
+      {c.explanation_detail && <p style={{ margin: 0, whiteSpace: "pre-line" }}>{c.explanation_detail}</p>}
+      {c.explanation_llm && <p style={{ margin: 0 }}>{c.explanation_llm}</p>}
+      <p style={{ margin: 0 }} className={c.explanation_llm ? "muted" : undefined}>{c.explanation}</p>
+      {contribs.length > 0 && (
+        <table className="contribs">
+          <thead>
+            <tr><th>Signal</th><th>Measured</th><th>Baseline</th><th>Weight</th></tr>
+          </thead>
+          <tbody>
+            {contribs.map((x) => (
+              <tr key={x.id}>
+                <td>{x.text}<div className="muted mono" style={{ fontSize: "0.72rem" }}>{x.row} · {x.profile}{x.zones.length ? " · " + x.zones.join(", ") : ""}</div></td>
+                <td className="num">{fmtNum(x.value)}</td>
+                <td className="num">{fmtNum(x.base)}{x.n_base ? <span className="muted"> (n={x.n_base})</span> : null}</td>
+                <td className="num"><span className="wbar" style={{ width: `${Math.round(((x.w ?? 0) / maxW) * 56)}px` }} /> {(x.w ?? 0).toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {(c.llm?.llm_language_why || c.llm?.contradiction_why) && (
+        <div className="muted" style={{ fontSize: "0.9rem" }}>
+          {c.llm?.llm_language_why && <div>Language model: {String(c.llm.llm_language_why)}</div>}
+          {c.llm?.contradiction_why && <div>Consistency: {String(c.llm.contradiction_why)}</div>}
+        </div>
+      )}
+      {ext && (
+        <div className="ext-box">
+          <h4>External record · {OUTCOME_LABEL[ext.outcome] ?? ext.outcome}</h4>
+          {ext.reason && <div>{ext.reason}</div>}
+          {(ext.sources ?? []).map((s, i) => (
+            <div key={i} style={{ marginTop: 8 }}>
+              <a href={s.url} target="_blank" rel="noreferrer">{s.title || s.url}</a>
+              <span className="muted"> {[s.publisher, s.date].filter(Boolean).join(" · ")}</span>
+              {s.excerpt && <blockquote>{s.excerpt}</blockquote>}
+            </div>
+          ))}
+          <div className="muted mono" style={{ fontSize: "0.72rem", marginTop: 6 }}>
+            Checked {ext.checked_at ? new Date(ext.checked_at * 1000).toLocaleString() : ""} via {routeName(ext.route)}
+          </div>
+        </div>
+      )}
+      {!readOnly && sid && (
+        <>
+          <div className="judge" role="group" aria-label="Your judgement">
+            {([["confirm", "I agree"], ["dismiss", "Not a concern"], ["review", "Review again"]] as const).map(([k, l]) => (
+              <button key={k} className="btn small" aria-pressed={judgement === k}
+                onClick={() => { const v = judgement === k ? null : k; setJudgement(v); save({ judgement: v }); }}>{l}</button>
+            ))}
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label htmlFor={`note-${c.id}`}>Your note</label>
+            <textarea id={`note-${c.id}`} value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => save({ note })} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function routeName(r: unknown): string {
+  const x = (r ?? {}) as Record<string, string>;
+  if (x.mode === "harness") return `harness ${x.harness}`;
+  if (x.mode === "direct") return `direct search (${x.search ?? "?"}) + ${x.provider ?? "LLM"}`;
+  return "—";
+}
+
+function fmtNum(v: number): string {
+  if (Math.abs(v) >= 100) return v.toFixed(0);
+  if (Math.abs(v) >= 10) return v.toFixed(1);
+  return v.toFixed(2);
+}
+
+export function Evidence({ tl, sid, onSeek }: { tl: Timeline; sid: string; onSeek: (t: number) => void }) {
+  const [filter, setFilter] = useState<"flagged" | "attention" | "all">("flagged");
+  const [row, setRow] = useState("");
+  const [minP, setMinP] = useState(0);
+  const [open, setOpen] = useState<number | null>(null);
+  const items = useMemo(() => tl.claims.filter((c) => {
+    if (c.role !== "subject" || !c.verdict) return false;
+    const l = c.verdict.label;
+    if (filter === "flagged" && l !== "LIE" && l !== "FABRICATED") return false;
+    if (filter === "attention" && l === "GENUINE") return false;
+    if (c.verdict.p < minP) return false;
+    if (row && !(c.rows ?? []).some((r) => r.id === row && (r.level === "lie" || r.level === "warn"))) return false;
+    return true;
+  }), [tl, tl.version, filter, row, minP]);
+  const counts = {
+    flagged: tl.flagged().length,
+    attention: tl.claims.filter((c) => c.verdict && c.verdict.label !== "GENUINE").length,
+    all: tl.subjectClaims().length,
+  };
+  return (
+    <div>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <div className="judge" role="group" aria-label="Show">
+          {(["flagged", "attention", "all"] as const).map((k) => (
+            <button key={k} className="btn small" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+              {k === "flagged" ? "Lies & fabrications" : k === "attention" ? "With attention" : "All claims"} ({counts[k]})
+            </button>
+          ))}
+        </div>
+        <select aria-label="Signal" value={row} onChange={(e) => setRow(e.target.value)} style={{ maxWidth: 220 }}>
+          {ROWS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+        <label className="row mono muted" style={{ fontSize: "0.8rem", minWidth: 200 }}>
+          min {Math.round(minP * 100)}%
+          <input type="range" min={0} max={0.99} step={0.01} value={minP} onChange={(e) => setMinP(+e.target.value)} style={{ width: 120 }} />
+        </label>
+      </div>
+      {items.length === 0 && (
+        <p className="muted">{tl.done ? "No claim matches these filters." : "Claims appear here as Argus locks each verdict."}</p>
+      )}
+      <div className="evidence">
+        {items.map((c) => (
+          <article key={c.id} className="ev" data-label={c.verdict?.label}>
+            <button className="ev-head" aria-expanded={open === c.id} onClick={() => setOpen(open === c.id ? null : c.id)}>
+              <span className="ev-time">{fmtTime(c.start)}</span>
+              <span className="ev-text">{c.text}</span>
+              <LabelPill label={c.verdict?.label} p={c.verdict?.p} />
+            </button>
+            {open === c.id && <ClaimDetail c={c} sid={sid} onSeek={onSeek} rewind={tl.meta.rewind ?? 3} />}
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function Transcript({ tl, t, onSeek }: { tl: Timeline; t: number; onSeek: (t: number) => void }) {
+  const groups = useMemo(() => {
+    const out: { spk: number; claims: Claim[] }[] = [];
+    for (const c of tl.claims) {
+      const last = out[out.length - 1];
+      if (last && last.spk === c.spk) last.claims.push(c);
+      else out.push({ spk: c.spk, claims: [c] });
+    }
+    return out;
+  }, [tl, tl.version]);
+  if (!groups.length) return <p className="muted">The transcript appears as speech is recognised.</p>;
+  return (
+    <div className="transcript">
+      {groups.map((g, i) => {
+        const subj = g.claims.some((c) => c.role === "subject") || tl.speakers[String(g.spk)];
+        return (
+          <p key={i} style={{ margin: 0 }}>
+            <span className="who">{subj ? "Subject" : `Speaker ${g.spk + 1}`}</span>
+            {g.claims.map((c) => {
+              const l = c.verdict?.label;
+              const cls = l === "LIE" ? " lie" : l === "FABRICATED" ? " fab" : "";
+              const now = t >= c.start && t <= c.end ? " now" : "";
+              return (
+                <span key={c.id} className={`tc${cls}${now}`} role="button" tabIndex={0}
+                  onClick={() => onSeek(Math.max(0, c.start - (tl.meta.rewind ?? 3)))}
+                  onKeyDown={(e) => e.key === "Enter" && onSeek(Math.max(0, c.start - (tl.meta.rewind ?? 3)))}>
+                  {c.text}{" "}
+                </span>
+              );
+            })}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+const PIPELINE = [
+  ["Face detection", "MediaPipe Face Landmarker, up to 4 faces, persons kept across camera cuts"],
+  ["Landmarks (478)", "478 points per face, 127 shown in the mesh"],
+  ["Gaze", "iris position inside the eye + head yaw/pitch vs this person's usual direction"],
+  ["Blink", "eyelid blendshapes with hysteresis: rate, suppression, rebound after the claim"],
+  ["Expressions (52 blendshapes)", "lip press, brow lowerer/raiser, asymmetry, smiles without the eyes"],
+  ["Micro-expressions", "activations that rise and fall in under 0.5 s"],
+  ["Head pose", "rigidity, nods and shakes, incongruent with yes/no"],
+  ["Hands", "MediaPipe Hand Landmarker: hand to face"],
+  ["Pulse (rPPG)", "POS on forehead and cheeks colour, shown only when the signal is clean"],
+  ["Voice activity (Silero)", "speech segments"],
+  ["Pitch & voice quality (Praat)", "pitch, intensity, jitter, shimmer, harmonics-to-noise"],
+  ["Speakers (WavLM)", "voice prints; the subject is the voice that moves the subject's lips"],
+  ["Speech-to-text (Whisper)", "local Whisper large-v3 with word timings"],
+  ["Language", "hedges, boosters, vague words, self-corrections, distancing; LLM if configured"],
+  ["Fusion", "weighted, transparent score against the personal baseline"],
+  ["LLM", "language cues, contradictions, explanations through the configured route"],
+];
+
+export function Processes({ tl }: { tl: Timeline }) {
+  const procs = tl.processes;
+  if (!procs.length) {
+    return (
+      <div className="procs">
+        {PIPELINE.map(([n, d]) => (
+          <div className="proc" key={n}>
+            <span className="proc-dot" data-state="done" />
+            <div><div className="proc-name">{n}</div><div className="proc-detail">{d}</div></div>
+            <span />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="procs">
+      {procs.map((p) => (
+        <div className="proc" key={p.id}>
+          <span className="proc-dot" data-state={p.state} aria-label={p.state} />
+          <div>
+            <div className="proc-name">{p.label}</div>
+            <div className="proc-detail">{p.state}{p.detail ? ` · ${p.detail}` : ""}{p.queue ? ` · queue ${p.queue}` : ""}</div>
+          </div>
+          <span className="proc-rate">
+            {p.rate ? `${p.rate}/s` : ""}
+            <br />
+            {p.latency_ms != null ? `${p.latency_ms} ms` : ""}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}

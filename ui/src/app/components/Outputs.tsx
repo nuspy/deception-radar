@@ -1,0 +1,138 @@
+// Riscontro in rete e uscite, con l'avanzamento dei lavori.
+import { useCallback, useEffect, useState } from "react";
+import { api, url } from "../api";
+import { fmtSize } from "./common";
+
+interface Job {
+  id: string;
+  kind: string;
+  state: string;
+  progress: number;
+  message: string;
+  result?: Record<string, unknown> | null;
+  error?: string | null;
+  created: number;
+}
+
+const KIND_LABEL: Record<string, string> = {
+  factcheck: "Online verification", "export-video": "Side-by-side video", "export-html": "HTML page",
+  "export-clips": "Clips video", reanalyze: "Re-analysis",
+};
+
+export function Outputs({ sid, done, liveJobs, onToast }: { sid: string; done: boolean; liveJobs: Record<string, Job>;
+  onToast: (m: string, err?: boolean) => void }) {
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [exports, setExports] = useState<{ name: string; size: number }[]>([]);
+  const [scope, setScope] = useState("flagged");
+  const [route, setRoute] = useState<string>("");
+
+  const refresh = useCallback(() => {
+    api.get(`/api/sessions/${sid}/jobs`).then(setJobs).catch(() => undefined);
+    api.get(`/api/sessions/${sid}/exports`).then(setExports).catch(() => undefined);
+  }, [sid]);
+
+  useEffect(() => {
+    refresh();
+    api.get("/api/routing").then((r) => {
+      const fc = r.factcheck;
+      if (fc.mode === "harness") {
+        const h = r.harnesses.find((x: any) => x.id === fc.harness);
+        setRoute(`via ${h ? h.name : fc.harness}`);
+      } else setRoute(`direct: search ${r.search.mode}, read ${r.reader.mode}`);
+      setScope(fc.scope || "flagged");
+    }).catch(() => undefined);
+  }, [refresh]);
+
+  useEffect(() => {
+    const vals = Object.values(liveJobs);
+    if (!vals.length) return;
+    setJobs((cur) => {
+      const m = new Map(cur.map((j) => [j.id, j]));
+      for (const j of vals) m.set(j.id, j);
+      return [...m.values()].sort((a, b) => a.created - b.created);
+    });
+    if (vals.some((j) => j.state === "done" || j.state === "error")) refresh();
+  }, [liveJobs, refresh]);
+
+  const start = async (path: string, body: Record<string, unknown>, label: string) => {
+    try {
+      await api.post(path, body);
+      onToast(`${label} started`);
+      refresh();
+    } catch (e: any) {
+      onToast(`${label}: ${e.message}`, true);
+    }
+  };
+
+  const active = (kind: string) => jobs.some((j) => j.kind === kind && (j.state === "running" || j.state === "queued"));
+
+  return (
+    <div className="exports">
+      {!done && <p className="muted">Outputs and online verification become available when the analysis has finished.</p>}
+      <div className="card">
+        <div className="eyebrow">After the analysis</div>
+        <h3 style={{ margin: "6px 0" }}>Verify claims online</h3>
+        <p className="muted" style={{ marginTop: 0 }}>Searches for public records about each claim and reports whether sources contradict, confirm or never mention it. Runs {route}.</p>
+        <div className="row">
+          <select aria-label="Claims to verify" value={scope} onChange={(e) => setScope(e.target.value)} style={{ maxWidth: 260 }}>
+            <option value="flagged">Flagged claims only</option>
+            <option value="all">All checkable claims</option>
+          </select>
+          <button className="btn primary" disabled={!done || active("factcheck")}
+            onClick={() => start(`/api/sessions/${sid}/factcheck`, { scope }, "Online verification")}>Verify claims online</button>
+        </div>
+      </div>
+      <div className="exp-actions">
+        {([
+          ["video", "Side-by-side video", "The original with the analysis panel and explanations beside it."],
+          ["html", "HTML page", "Video, transcript with deceptive sentences in red; click to replay and read why."],
+          ["clips", "Clips video", "Only the flagged moments, each with the analysis and its explanation."],
+        ] as const).map(([k, l, d]) => (
+          <div className="card" key={k}>
+            <h3 style={{ margin: "0 0 6px", fontSize: "1rem" }}>{l}</h3>
+            <p className="muted" style={{ margin: "0 0 12px", fontSize: "0.9rem" }}>{d}</p>
+            <button className="btn" disabled={!done || active(`export-${k}`)}
+              onClick={() => start(`/api/sessions/${sid}/exports`, { kind: k }, l)}>Create {l.toLowerCase()}</button>
+          </div>
+        ))}
+      </div>
+      {jobs.length > 0 && (
+        <div>
+          <div className="eyebrow" style={{ marginBottom: 8 }}>Jobs</div>
+          <div className="exports">
+            {[...jobs].reverse().slice(0, 12).map((j) => (
+              <div className="job" key={j.id}>
+                <div>
+                  <strong>{KIND_LABEL[j.kind] ?? j.kind}</strong>
+                  <div className="muted mono" style={{ fontSize: "0.78rem" }}>{j.state} · {j.error || j.message}</div>
+                  {(j.state === "running" || j.state === "queued") && (
+                    <div className="bar" style={{ marginTop: 6 }}><span style={{ width: `${j.progress * 100}%` }} /></div>
+                  )}
+                </div>
+                {(j.state === "running" || j.state === "queued") && (
+                  <button className="btn small ghost" onClick={() => api.post(`/api/jobs/${j.id}/cancel`).then(refresh)}>Cancel</button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {exports.length > 0 && (
+        <div>
+          <div className="eyebrow" style={{ marginBottom: 8 }}>Files</div>
+          <div className="exports">
+            {exports.map((x) => (
+              <div className="job" key={x.name}>
+                <div>
+                  <a href={url(`/api/sessions/${sid}/exports/${x.name}`)} target="_blank" rel="noreferrer">{x.name}</a>
+                  <div className="muted mono" style={{ fontSize: "0.78rem" }}>{fmtSize(x.size)}</div>
+                </div>
+                <button className="btn small" onClick={() => api.post(`/api/sessions/${sid}/exports/${x.name}/open`)}>Open on PC</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
