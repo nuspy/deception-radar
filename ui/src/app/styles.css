@@ -310,3 +310,11 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--cyan); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.ctx-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.85rem; }
+.ctx-pick { display: flex; gap: 8px; align-items: center; }
+.ctx-pick select { min-height: 44px; }
+
+.plaus-parts { margin: 6px 0 0; padding-left: 18px; font-size: 0.88rem; }
+.plaus-parts li { margin: 2px 0; }
+

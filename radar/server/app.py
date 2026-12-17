@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import shutil
 import socket
 import time
@@ -20,7 +21,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from .. import DISCLAIMER, ENGINE_NAME, ENGINE_VERSION, __version__, jobs
 from ..audio import stt
-from ..config import DATA_DIR, MODELS_DIR, ROOT, UI_DIST, ensure_dirs, settings
+from ..config import DATA_DIR, MODELS_DIR, ROOT, UI_DIST, asset, ensure_dirs, settings
 from ..llm import harness, routing
 from ..session import Session, delete_session, list_sessions, rebuild_index
 from .. import timeline as tl
@@ -106,6 +107,7 @@ def health():
     import torch
     return {
         "ok": True, "app": __version__, "engine": {"name": ENGINE_NAME, "version": ENGINE_VERSION},
+        "no_llm": bool(os.environ.get("RADAR_NO_LLM")),
         "disclaimer": DISCLAIMER, "whisper": {"model": settings().whisper_model, "available": stt.available(),
                                               "installed": stt.installed()},
         "models": {"face": (MODELS_DIR / "face_landmarker.task").is_file(),
@@ -250,6 +252,23 @@ async def set_subject(sid: str, request: Request):
     return {"ok": True, "job": job.id}
 
 
+# contesti delle frasi che si possono scegliere a mano (radar/assets/signals.json)
+CONTEXTS = [k for k in asset("signals.json").get("contexts", {}) if not k.startswith("_")]
+
+
+def _on_job(sid: str):
+    """Avvisa la GUI dell'avanzamento; a ricalcolo finito le manda la sessione aggiornata."""
+    sent = []
+
+    def fn(j) -> None:
+        manager.broadcast(sid, {"type": "job", "job": j.json()})
+        if j.kind in ("reanalyze", "plausibility") and j.state == "done" and j.finished and not sent:
+            sent.append(True)
+            snap = tl.from_session(_session(sid))
+            manager.broadcast(sid, {"type": "snapshot", "timeline": snap, "running": False, "phase": "done"})
+    return fn
+
+
 @app.post("/api/sessions/{sid}/reanalyze")
 async def reanalyze_route(sid: str, request: Request):
     d = await request.json()
@@ -259,14 +278,16 @@ async def reanalyze_route(sid: str, request: Request):
     from ..reanalyze import reanalyze
     job = jobs.start("reanalyze", sid, d, lambda j: reanalyze(s, j, **{k: d[k] for k in (
         "baseline_mode", "baseline_seconds", "attention_threshold", "lie_threshold", "subject") if k in d}),
-        on_change=lambda j: manager.broadcast(sid, {"type": "job", "job": j.json()}))
+        on_change=_on_job(sid))
     return {"job": job.id}
 
 
 @app.patch("/api/sessions/{sid}/claims/{cid}")
 async def patch_claim(sid: str, cid: int, request: Request):
     d = await request.json()
-    fields = {k: d[k] for k in ("note", "judgement", "human") if k in d}
+    fields = {k: d[k] for k in ("note", "judgement", "human", "context_set") if k in d}
+    if "context_set" in fields and fields["context_set"] not in (None, *CONTEXTS):
+        raise HTTPException(400, "unknown context")
     if isinstance(fields.get("human"), dict):
         # la percezione di chi rivede: cinque valori 0-100 (o null) e quando è stata data
         keep = ("truthful", "lie", "invented", "unconvinced", "uninformed")
@@ -279,6 +300,11 @@ async def patch_claim(sid: str, cid: int, request: Request):
     c = tl.save_claim_fields(s, cid, fields)
     manager.broadcast(sid, {"type": "claim_fields", "id": cid, **fields})
     pid = s.meta.get("profile")
+    if "context_set" in fields and r is None:
+        # contesto scelto a mano: la sessione si ricalcola (la base dipende dal contesto delle frasi)
+        from ..reanalyze import reanalyze
+        jobs.start("reanalyze", sid, {"context": fields["context_set"], "claim": cid}, lambda j: reanalyze(s, j),
+                   on_change=_on_job(sid))
     if pid and ("human" in fields or "judgement" in fields):
         # le etichette della persona sono cambiate: si ricalcola il suo profilo in background
         from .. import profiles
@@ -311,7 +337,7 @@ async def plausibility(sid: str, request: Request):
         raise HTTPException(409, "session is still running")
     from ..plausibility_job import run_plausibility
     job = jobs.start("plausibility", sid, d, lambda j: run_plausibility(s, j, scope=d.get("scope") or "all"),
-                     on_change=lambda j: manager.broadcast(sid, {"type": "job", "job": j.json()}))
+                     on_change=_on_job(sid))
     return {"job": job.id}
 
 

@@ -36,7 +36,12 @@ SYS_PLAUS = (
     "consistency with the context of the conversation. Do NOT use, recall or rely on news reports, press coverage, "
     "official statements, or what governments, parties, armies or media have said about the topic, and do not search "
     "or browse the web. If a judgement would depend on news or on who said what, say so and stay near 50. State the "
-    "assumptions you make. Reply with JSON only: {\"checkable\": true | false (false for opinions, feelings, promises, "
+    "assumptions you make. If the claim joins several propositions (a fact together with its cause, purpose or "
+    "consequence), judge each part and then the whole: the parts must be consistent with each other, a fact that is "
+    "explained by an implausible cause or purpose is itself doubtful, and the whole cannot be more plausible than its "
+    "weakest essential part. "
+    "Reply with JSON only: {\"parts\": [{\"text\": \"...\", \"plausibility\": 0..100}], "
+    "\"checkable\": true | false (false for opinions, feelings, promises, "
     "rhetoric, value judgements), \"plausibility\": 0..100, \"basis\": [\"technical\" | \"historical\" | "
     "\"economic\" | \"contextual\" | \"logical\"], \"reasoning\": \"2-4 sentences in English\", \"assumptions\": "
     "[\"...\"], \"would_need\": \"what would have to be true for the claim to hold\"}"
@@ -114,11 +119,17 @@ def plausibility_of(claim: dict, before: list[dict], title: str, context: str) -
     if not d.get("checkable", True):
         return {"plausibility": None, "plausibility_note": "not a checkable claim", "route_plausibility": route}
     pl = max(0.0, min(100.0, float(d.get("plausibility", 50))))
+    parts = [{"text": str(p.get("text", "")), "plausibility": max(0, min(100, int(float(p.get("plausibility", 50)))))}
+             for p in (d.get("parts") or []) if isinstance(p, dict) and p.get("text")]
+    if len(parts) > 1:
+        # l'insieme non vale più della sua parte più debole
+        pl = min(pl, min(p["plausibility"] for p in parts))
     why = (d.get("reasoning") or "").strip()
     return {"implausibility": round(1 - pl / 100.0, 3), "plausibility": round(pl),
             "implausibility_why": f"content plausibility {pl:.0f}/100: {why}" if why else f"content plausibility {pl:.0f}/100",
             "plausibility_basis": d.get("basis") or [], "plausibility_assumptions": d.get("assumptions") or [],
-            "plausibility_would_need": d.get("would_need") or "", "route_plausibility": route}
+            "plausibility_would_need": d.get("would_need") or "", "plausibility_parts": parts,
+            "route_plausibility": route}
 
 
 def plausibility(an, c: dict) -> dict | None:

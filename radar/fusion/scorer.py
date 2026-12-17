@@ -35,15 +35,30 @@ class Baseline:
     values: dict[str, list[float]] = field(default_factory=lambda: defaultdict(list))
     frozen: bool = False
 
-    def add(self, feat: dict) -> None:
+    def add(self, feat: dict, context: str | None = None) -> None:
+        """Ogni valore va nella base generale e in quella del suo contesto («contesto|segnale»)."""
         if self.frozen:
             return
         for k, v in feat.items():
             if v is not None and np.isfinite(v):
                 self.values[k].append(float(v))
+                if context:
+                    self.values[f"{context}|{k}"].append(float(v))
 
-    def stats(self, feature: str, prior: list[float], k: float, min_n: int) -> tuple[float, float, int]:
-        vals = self.values.get(feature) or []
+    def stats(self, feature: str, prior: list[float], k: float, min_n: int,
+              context: str | None = None) -> tuple[float, float, int]:
+        """Centro e dispersione abituali. Con abbastanza frasi dello stesso contesto si usa la base
+        di quel contesto (chi legge si confronta con quando legge), con la base generale come a priori."""
+        g = self._stats(self.values.get(feature) or [], prior, k, min_n)
+        if context:
+            vals = self.values.get(f"{context}|{feature}") or []
+            if len(vals) >= min_n:
+                c, s, _ = self._stats(vals, [g[0], g[1]], k, min_n)
+                return c, s, len(vals)
+        return g
+
+    @staticmethod
+    def _stats(vals: list[float], prior: list[float], k: float, min_n: int) -> tuple[float, float, int]:
         n = len(vals)
         pm, ps = prior
         if n == 0:
@@ -84,9 +99,27 @@ class Scorer:
     def probability(self, s: float) -> float:
         return 1.0 / (1.0 + math.exp(-(self.cal["a"] * s - self.cal["b"])))
 
+    def context(self, cid: str | None) -> dict:
+        """Parametri del contesto della frase (letto, comizio, risposta…): pesi per riga e affidabilità."""
+        ctxs = self.cfg.get("contexts") or {}
+        c = ctxs.get(cid or "") or {}
+        return {"id": cid if c else None, "label": c.get("label", ""), "gain": float(c.get("gain", 1.0)),
+                "row_mult": dict(c.get("row_mult") or {})}
+
+    def center(self, base: Baseline, cid: str | None) -> float | None:
+        """Punteggio tipico delle frasi della persona nel contesto (o in generale): il centro attorno
+        a cui si allarga la scala appiattita dalla recitazione."""
+        for key in ((f"{cid}|_S",) if cid else ()) + ("_S",):
+            vals = base.values.get(key) or []
+            if len(vals) >= self.cal["min_baseline"]:
+                return float(np.median(vals))
+        return None
+
     def score(self, feat: dict, det: dict, base: Baseline, prev: dict | None = None,
-              llm: dict | None = None) -> dict:
+              llm: dict | None = None, context: str | None = None) -> dict:
         cal = self.cal
+        ctx = self.context(context)
+        row_w = {r: w * ctx["row_mult"].get(r, 1.0) for r, w in self.row_w.items()}
         contribs = []
         for sig in self.signals:
             v = feat.get(sig["feature"])
@@ -98,7 +131,8 @@ class Scorer:
                     else float(np.clip(v, 0, 1))
                 z = v
             else:
-                center, scale, n = base.stats(sig["feature"], sig["prior"], cal["prior_weight"], cal["min_baseline"])
+                center, scale, n = base.stats(sig["feature"], sig["prior"], cal["prior_weight"], cal["min_baseline"],
+                                              ctx["id"])
                 z = (v - center) / scale
                 dz = z if sig["dir"] == "up" else -z
                 e = float(np.clip((dz - cal["z_start"]) / cal["z_span"], 0, 1))
@@ -126,16 +160,25 @@ class Scorer:
             es = sorted((c["e"] for c in cs), reverse=True)
             row_e[rid] = min(1.0, es[0] + cal["rest_share"] * sum(es[1:])) if es else 0.0
         # l'indice viene solo da voce ed espressioni (regola dell'utente, 17/12/2026)
-        S = sum(self.row_w[r] * e for r, e in row_e.items() if self.in_index.get(r, True))
+        S = sum(row_w[r] * e for r, e in row_e.items() if self.in_index.get(r, True))
+        # la recitazione (testo letto, discorso preparato) appiattisce la scala al centro da entrambi i
+        # lati: soffoca le fughe e copre anche le emozioni sincere. La scala si allarga attorno al
+        # punteggio tipico della persona in quel contesto: sopra sale, sotto scende (regola dell'utente)
+        S_raw = S
+        mid = self.center(base, ctx["id"]) if ctx["gain"] != 1.0 else None
+        if mid is not None:
+            S = max(0.0, mid + ctx["gain"] * (S - mid))
+        elif ctx["gain"] != 1.0:
+            S = S * ctx["gain"]
         p = self.probability(S)
 
         # profilo: quanto pesa il controllo e quanto l'improvvisazione (solo segnali dell'indice)
         prof = {"control": 0.0, "improv": 0.0, "neutral": 0.0}
         for c in contribs:
             if not c["info"]:
-                prof[c["profile"] if c["profile"] in prof else "neutral"] += self.row_w[c["row"]] * c["e"]
+                prof[c["profile"] if c["profile"] in prof else "neutral"] += row_w[c["row"]] * c["e"]
         for c in contribs:
-            c["w"] = 0.0 if c["info"] else round(self.row_w[c["row"]] * c["e"], 3)
+            c["w"] = 0.0 if c["info"] else round(row_w[c["row"]] * c["e"], 3)
 
         attn, lie = self.thresholds or (settings().attention_threshold, settings().lie_threshold)
         total = sum(prof.values()) or 1e-9
@@ -156,6 +199,8 @@ class Scorer:
             "contribs": contribs, "row_e": {k: round(v, 3) for k, v in row_e.items()},
             "rows": rows, "zones": zones,
             "explanation": self.explain(label, top),
+            "context": {**{k: ctx[k] for k in ("id", "label", "gain")}, "center": None if mid is None else round(mid, 3)},
+            "S_raw": round(S_raw, 3),
         }
 
     # --- testi -------------------------------------------------------------

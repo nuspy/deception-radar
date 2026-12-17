@@ -24,6 +24,8 @@ export function fitRect(box: Rect, vw: number, vh: number): Rect {
 /** Colore di una zona da -1 (azzurro elettrico: tratti di chi dice il vero) a +1 (rosso: tratti che
  *  si avvicinano alla menzogna). Le zone dei segnali e l'allarme vincono sul tono di tutta la rete. */
 function zoneTint(st: ViewState, z: string): number {
+  // frase giudicata dalla sola voce: il volto inquadrato non conta e resta neutro
+  if (st.voiceOnly) return 0;
   const red = Math.max(st.zones[z] ?? 0, st.meshAlarm * 0.85, Math.max(0, st.tone) * 0.55);
   if (red > 0.05) return red;
   return st.tone < 0 ? st.tone : 0;
@@ -43,6 +45,7 @@ function pointColor(v: number): string {
 
 /** La rete del volto sopra il video, con il mirino agli angoli. `vr`: dove sta il video. */
 export function drawOverlay(ctx: CanvasRenderingContext2D, vr: Rect, st: ViewState, scale = 1): void {
+  drawOthers(ctx, vr, st, scale);
   const f = st.frame;
   if (!f) return;
   const P = f.pts;
@@ -98,6 +101,41 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, vr: Rect, st: ViewSta
     ctx.fillStyle = C.white;
     ctx.textBaseline = "middle";
     ctx.fillText(st.tag, bx + 8 * scale, by + (fs + 10 * scale) / 2 + 1);
+  }
+  ctx.restore();
+}
+
+/** Le altre persone inquadrate: angoli sottili e l'emozione visibile sopra il volto (non conta nell'indice). */
+function drawOthers(ctx: CanvasRenderingContext2D, vr: Rect, st: ViewState, scale: number): void {
+  if (!st.others.length) return;
+  ctx.save();
+  const fs = Math.max(10, 12 * scale);
+  for (const o of st.others) {
+    const [bx0, by0, bx1, by1] = o.bbox;
+    const x0 = vr.x + (bx0 / 10000) * vr.w, y0 = vr.y + (by0 / 10000) * vr.h;
+    const x1 = vr.x + (bx1 / 10000) * vr.w, y1 = vr.y + (by1 / 10000) * vr.h;
+    ctx.strokeStyle = "rgba(244,250,255,0.55)";
+    ctx.lineWidth = Math.max(1, 1.4 * scale);
+    const L = Math.min(x1 - x0, y1 - y0) * 0.14;
+    for (const [cx, cy, dx, dy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + dx * L, cy);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx, cy + dy * L);
+      ctx.stroke();
+    }
+    const text = o.label === "LISTENING" ? "OTHER PERSON · LISTENING" : `OTHER PERSON · ${o.label}`;
+    ctx.font = `600 ${fs}px ${FONT.mono}`;
+    const tw = ctx.measureText(text).width;
+    const pw = tw + 14 * scale, ph = fs + 10 * scale;
+    const px = Math.max(vr.x + 4, Math.min(vr.x + vr.w - pw - 4, (x0 + x1) / 2 - pw / 2));
+    const py = Math.max(vr.y + 4, y0 - ph - 8 * scale);
+    ctx.fillStyle = "rgba(7,19,31,0.78)";
+    roundRect(ctx, px, py, pw, ph, 4 * scale);
+    ctx.fill();
+    ctx.fillStyle = C.white;
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, px + 7 * scale, py + ph / 2 + 1);
   }
   ctx.restore();
 }
@@ -185,12 +223,26 @@ export function drawMeshCircle(ctx: CanvasRenderingContext2D, cx: number, cy: nu
       ctx.arc(pts[i][0], pts[i][1], R * 0.017, 0, Math.PI * 2);
       ctx.fill();
     }
+    if (st.voiceOnly) {
+      ctx.fillStyle = C.truth;
+      ctx.font = `600 ${Math.round(R * 0.075)}px ${FONT.mono}`;
+      ctx.textAlign = "center";
+      ctx.fillText("VOICE ONLY", cx, cy + R * 0.9);
+    }
   } else {
     ctx.fillStyle = C.muted;
     ctx.font = `500 ${Math.round(R * 0.11)}px ${FONT.mono}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("NO FACE IN VIEW", cx, cy);
+    if (st.voiceOnly) {
+      ctx.fillStyle = C.truth;
+      ctx.fillText("VOICE ONLY", cx, cy - R * 0.07);
+      ctx.fillStyle = C.muted;
+      ctx.font = `500 ${Math.round(R * 0.075)}px ${FONT.mono}`;
+      ctx.fillText(st.voiceOnly.split(":")[0].toUpperCase(), cx, cy + R * 0.08);
+    } else {
+      ctx.fillText("NO FACE IN VIEW", cx, cy);
+    }
   }
   ctx.restore();
 }
@@ -370,6 +422,13 @@ export function drawPanel(ctx: CanvasRenderingContext2D, r: Rect, st: ViewState,
     ctx.fillStyle = C.muted;
     ctx.font = `500 ${14 * s}px ${FONT.mono}`;
     ctx.fillText(st.external, x, y);
+  }
+  const cx = st.claim?.context;
+  if (cx?.id) {
+    y += 24 * s;
+    ctx.fillStyle = C.muted;
+    ctx.font = `500 ${13 * s}px ${FONT.mono}`;
+    ctx.fillText(`CONTEXT · ${cx.label.toUpperCase()}${cx.gain > 1 ? ` · SENSITIVITY ×${cx.gain.toFixed(1)}` : ""}`, x, y);
   }
   y = Math.max(y + 34 * s, r.y + 30 * s + 2 * R + 64 * s);
 

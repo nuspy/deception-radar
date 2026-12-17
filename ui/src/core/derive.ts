@@ -1,5 +1,5 @@
 // Cosa mostrare all'istante t: lo stesso calcolo per GUI, pagina HTML e video esportati.
-import type { Claim, Label, Row } from "./types";
+import type { Claim, Label, OtherFace, Row } from "./types";
 import type { Timeline } from "./timeline";
 
 export type Phase = "idle" | "analysing" | "locked";
@@ -24,6 +24,10 @@ export interface ViewState {
   external: string | null;
   frame: { pts: Int16Array; bbox: Int16Array | null } | null;
   tag: string | null;
+  /** altre persone inquadrate con l'emozione visibile (mai nell'indice) */
+  others: OtherFace[];
+  /** perché la frase si giudica dalla sola voce (chi parla non è inquadrato, più volti), o null */
+  voiceOnly: string | null;
 }
 
 export const ROW_ORDER = ["voice", "gaze", "blink", "micro", "rhythm", "face", "head", "hands", "pulse", "language", "consistency"];
@@ -75,12 +79,28 @@ export function externalLine(c: Claim | null): string | null {
  */
 /** Tono della rete dall'indice: rosso man mano che si avvicina alla soglia, azzurro quando è basso. */
 export function toneFor(p: number, th: { attention: number; lie: number }): number {
+  // tra low e high la rete resta bianca: né segni di menzogna né di sincerità (testo letto o recitato
+  // parte da un minimo dell'indice proprio per questo)
   const low = th.attention * 0.6;
-  if (p >= low) return Math.min(1, (p - low) / Math.max(0.05, th.lie - low));
+  const high = th.attention * 0.8;
+  if (p >= high) return Math.min(1, (p - high) / Math.max(0.05, th.lie - high));
+  if (p >= low) return 0;
   return -Math.min(1, (low - p) / Math.max(0.05, low));
 }
 
 export function deriveState(tl: Timeline, t: number, live = false): ViewState {
+  const st = baseState(tl, t, live);
+  const c = st.claim;
+  const note = (c?.details as Record<string, unknown> | undefined)?.video_note as string | undefined;
+  const speaking = st.phase === "analysing" || (st.phase === "locked" && c != null && t - c.end < 1.5);
+  return {
+    ...st,
+    others: tl.othersAt(live ? tl.head : t),
+    voiceOnly: note || (!st.frame && speaking && tl.meta.has_video ? "speaker not in view: voice only" : null),
+  };
+}
+
+function baseState(tl: Timeline, t: number, live: boolean): Omit<ViewState, "others" | "voiceOnly"> {
   const th = tl.meta.thresholds ?? { attention: 0.5, lie: 0.65 };
   const subj = tl.claims.filter((c) => c.role !== "other");
   let active: Claim | null = null;
@@ -109,7 +129,8 @@ export function deriveState(tl: Timeline, t: number, live = false): ViewState {
     let p = interp(active.progress, t, active.verdict?.p ?? 0.1);
     // a posteriori l'esito è noto: l'indice parziale (finestre corte, rumorose) scivola verso di esso
     // man mano che la frase procede, così la rete non resta rossa su una frase giudicata sincera
-    if (!live && active.verdict) {
+    // (solo le frasi brevi: in quelle lunghe la curva è già su finestre di 3 s e il verdetto ne è il picco)
+    if (!live && active.verdict && active.end - active.start < 3.5) {
       const k = Math.min(1, Math.max(0, (t - active.start) / Math.max(0.5, active.end - active.start)));
       p = p * (1 - k) + active.verdict.p * k;
     }
