@@ -19,7 +19,9 @@ import numpy as np
 
 from ..config import asset, settings
 
-ABSOLUTE = {"llm_language", "contradiction"}
+ABSOLUTE = {"llm_language", "contradiction", "implausibility"}
+# valori che arrivano dagli LLM dopo il verdetto (tutti fuori indice)
+LLM_FEATURES = ("llm_language", "contradiction", "implausibility")
 
 
 class _Fmt(dict):
@@ -72,6 +74,7 @@ class Scorer:
         self.cal = self.cfg["calibration"]
         self.rows = self.cfg["rows"]
         self.row_w = {r["id"]: r["weight"] for r in self.rows}
+        self.in_index = {r["id"]: r.get("in_index", True) for r in self.rows}
         self.signals = self.cfg["signals"]
         # (attenzione, menzogna); None = quelle delle impostazioni
         self.thresholds = thresholds
@@ -116,19 +119,23 @@ class Scorer:
         by_row = defaultdict(list)
         for c in contribs:
             by_row[c["row"]].append(c)
+            # le righe fuori indice (parole) restano come note: peso zero
+            c["info"] = not self.in_index.get(c["row"], True)
         row_e = {}
         for rid, cs in by_row.items():
             es = sorted((c["e"] for c in cs), reverse=True)
             row_e[rid] = min(1.0, es[0] + cal["rest_share"] * sum(es[1:])) if es else 0.0
-        S = sum(self.row_w[r] * e for r, e in row_e.items())
+        # l'indice viene solo da voce ed espressioni (regola dell'utente, 17/12/2026)
+        S = sum(self.row_w[r] * e for r, e in row_e.items() if self.in_index.get(r, True))
         p = self.probability(S)
 
-        # profilo: quanto pesa il controllo e quanto l'improvvisazione
+        # profilo: quanto pesa il controllo e quanto l'improvvisazione (solo segnali dell'indice)
         prof = {"control": 0.0, "improv": 0.0, "neutral": 0.0}
         for c in contribs:
-            prof[c["profile"] if c["profile"] in prof else "neutral"] += self.row_w[c["row"]] * c["e"]
+            if not c["info"]:
+                prof[c["profile"] if c["profile"] in prof else "neutral"] += self.row_w[c["row"]] * c["e"]
         for c in contribs:
-            c["w"] = round(self.row_w[c["row"]] * c["e"], 3)
+            c["w"] = 0.0 if c["info"] else round(self.row_w[c["row"]] * c["e"], 3)
 
         attn, lie = self.thresholds or (settings().attention_threshold, settings().lie_threshold)
         total = sum(prof.values()) or 1e-9
@@ -140,7 +147,7 @@ class Scorer:
         else:
             label = "GENUINE"
 
-        top = sorted((c for c in contribs if c["e"] > 0), key=lambda c: -c["w"])
+        top = sorted((c for c in contribs if c["e"] > 0 and not c["info"]), key=lambda c: -c["w"])
         zones = sorted({z for c in top if c["e"] >= 0.25 for z in c["zones"]})
         rows = self.rows_display(by_row, row_e, feat, det, prev)
         return {
@@ -186,12 +193,15 @@ class Scorer:
             rid = r["id"]
             cs = sorted(by_row.get(rid, []), key=lambda c: -c["e"])
             e = row_e.get(rid)
+            info = not self.in_index.get(rid, True)
             if not cs:
-                out.append({"id": rid, "label": r["label"], "value": "n/a", "level": "na"})
+                out.append({"id": rid, "label": r["label"], "value": "n/a", "level": "na", "info": info})
                 continue
             lvl = "lie" if e >= 0.5 else "warn" if e >= 0.2 else "ok"
-            out.append({"id": rid, "label": r["label"], "value": self._row_value(rid, cs, lvl, feat, det, prev_rows.get(rid)),
-                        "level": lvl, "e": round(e, 3)})
+            value = self._row_value(rid, cs, lvl, feat, det, prev_rows.get(rid))
+            # le parole si mostrano come nota neutra: non colorano e non contano
+            out.append({"id": rid, "label": r["label"], "value": value, "level": "note" if info else lvl,
+                        "e": round(e, 3), "info": info})
         return out
 
     @staticmethod
@@ -246,4 +256,6 @@ class Scorer:
                     "vague": "vague", "self_correct": "self-correcting", "llm_language": "evasive"}.get(top["id"], "flagged")
         if rid == "consistency":
             return "contradiction" if top["e"] >= 0.5 else "consistent"
+        if rid == "content":
+            return f"{(1 - top['value']) * 100:.0f}/100"
         return "—"

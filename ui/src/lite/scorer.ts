@@ -3,8 +3,10 @@ import cfgJson from "../../../radar/assets/signals.json";
 import type { Contrib, Label, Row } from "../core/types";
 
 interface Sig { id: string; row: string; feature: string; dir: "up" | "down"; profile: string; prior: [number, number]; zones: string[]; text: string }
-const CFG = cfgJson as unknown as { calibration: Record<string, number>; rows: { id: string; label: string; weight: number }[]; signals: Sig[] };
+const CFG = cfgJson as unknown as { calibration: Record<string, number>; rows: { id: string; label: string; weight: number; in_index?: boolean }[]; signals: Sig[] };
 const ROW_W: Record<string, number> = Object.fromEntries(CFG.rows.map((r) => [r.id, r.weight]));
+// l'indice viene solo da voce ed espressioni: le righe delle parole sono note
+const IN_INDEX: Record<string, boolean> = Object.fromEntries(CFG.rows.map((r) => [r.id, r.in_index !== false]));
 
 export class Baseline {
   values: Record<string, number[]> = {};
@@ -72,18 +74,18 @@ export function score(feat: Record<string, number>, det: Record<string, any>, ba
     const es = cs.map((c) => c.e).sort((a, b) => b - a);
     rowE[r] = Math.min(1, es[0] + cal.rest_share * es.slice(1).reduce((a, b) => a + b, 0));
   }
-  const S = Object.entries(rowE).reduce((a, [r, e]) => a + ROW_W[r] * e, 0);
+  const S = Object.entries(rowE).reduce((a, [r, e]) => a + (IN_INDEX[r] ? ROW_W[r] * e : 0), 0);
   const p = 1 / (1 + Math.exp(-(cal.a * S - cal.b)));
   const prof = { control: 0, improv: 0, neutral: 0 };
   for (const c of contribs) {
-    c.w = ROW_W[c.row] * c.e;
+    c.w = IN_INDEX[c.row] ? ROW_W[c.row] * c.e : 0;
     prof[(c.profile in prof ? c.profile : "neutral") as keyof typeof prof] += c.w;
   }
   const total = prof.control + prof.improv + prof.neutral || 1e-9;
   let label: Label = "GENUINE";
   if (p >= th.lie) label = prof.improv > 1.2 * prof.control && prof.improv >= 0.35 * total ? "FABRICATED" : "LIE";
   else if (p >= th.attention) label = "UNCERTAIN";
-  const top = contribs.filter((c) => c.e > 0).sort((a, b) => (b.w ?? 0) - (a.w ?? 0));
+  const top = contribs.filter((c) => c.e > 0 && IN_INDEX[c.row]).sort((a, b) => (b.w ?? 0) - (a.w ?? 0));
   const zones = [...new Set(top.filter((c) => c.e >= 0.25).flatMap((c) => c.zones))];
   const head = { LIE: "Possible lie", FABRICATED: "Possibly invented on the spot", UNCERTAIN: "Some attention points",
     GENUINE: "Mostly consistent with baseline" }[label];
@@ -96,9 +98,10 @@ function rows(byRow: Record<string, Contrib[]>, rowE: Record<string, number>, fe
   const prevRows: Record<string, Row> = Object.fromEntries((prev?.rows ?? []).map((r) => [r.id, r]));
   return CFG.rows.map((r) => {
     const cs = (byRow[r.id] ?? []).sort((a, b) => b.e - a.e);
-    if (!cs.length) return { id: r.id, label: r.label, value: "n/a", level: "na" as const };
+    const info = !IN_INDEX[r.id];
+    if (!cs.length) return { id: r.id, label: r.label, value: "n/a", level: "na" as const, info };
     const e = rowE[r.id];
-    const level = e >= 0.5 ? "lie" : e >= 0.2 ? "warn" : "ok";
+    const level = info ? "note" : e >= 0.5 ? "lie" : e >= 0.2 ? "warn" : "ok";
     const top = cs[0];
     let value = "—";
     switch (r.id) {
@@ -118,6 +121,6 @@ function rows(byRow: Record<string, Contrib[]>, rowE: Record<string, number>, fe
         vague: "vague", self_correct: "self-correcting" } as Record<string, string>)[top.id] ?? "flagged"; break;
       default: value = "—";
     }
-    return { id: r.id, label: r.label, value, level, e };
+    return { id: r.id, label: r.label, value, level: level as Row["level"], e, info };
   });
 }

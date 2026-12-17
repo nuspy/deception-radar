@@ -536,6 +536,10 @@ Differenze rispetto al piano:
   Argus Lite gira in quella pagina con MediaPipe per il web.
 - Riscontro in rete: aggiunta la regola delle fonti indipendenti (decisa dall'utente) e l'esito
   «only aligned sources».
+- Regola dell'utente (17/12/2026): l'indice viene solo da voce ed espressioni. Le righe «Language» e
+  «Consistency» e la nuova «Content plausibility» (LLM, solo ragionamento tecnico, storico e di
+  contesto, niente notizie) sono note fuori indice. Le altre notizie sono un rimando neutro e non
+  fanno da etichetta nei profili.
 
 ## 13. Fonti consultate
 

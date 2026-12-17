@@ -1,9 +1,9 @@
 {
-  "_note": "Segnali della fusione di livello 1. dir: up = valori alti sospetti, down = valori bassi sospetti. prior: [media, dispersione] usate finché la linea di base della persona non basta. profile: control (menzogna controllata) | improv (invenzione sul momento) | neutral.",
+  "_note": "Segnali della fusione di livello 1. dir: up = valori alti sospetti, down = valori bassi sospetti. prior: [media, dispersione] usate finché la linea di base della persona non basta. profile: control (menzogna controllata) | improv (invenzione sul momento) | neutral. in_index: false = riga mostrata solo come nota, fuori dall'indice. Regola dell'utente (17/12/2026): l'indice viene SOLO da voce ed espressioni; parole e notizie non contano.",
   "calibration": {
     "a": 2.2,
-    "b": 3.6,
-    "z_start": 1.0,
+    "b": 3.1,
+    "z_start": 0.8,
     "z_span": 2.0,
     "rest_share": 0.25,
     "prior_weight": 3,
@@ -19,8 +19,9 @@
     {"id": "head", "label": "Head", "weight": 0.5},
     {"id": "hands", "label": "Hands", "weight": 0.4},
     {"id": "pulse", "label": "Pulse", "weight": 0.4},
-    {"id": "language", "label": "Language", "weight": 0.9},
-    {"id": "consistency", "label": "Consistency", "weight": 1.2}
+    {"id": "language", "label": "Language", "weight": 0.9, "in_index": false},
+    {"id": "consistency", "label": "Consistency", "weight": 1.2, "in_index": false},
+    {"id": "content", "label": "Content plausibility", "weight": 0.0, "in_index": false}
   ],
   "signals": [
     {"id": "pitch_up", "row": "voice", "feature": "pitch_st", "dir": "up", "profile": "neutral", "prior": [0.0, 1.5], "zones": [], "text": "voice pitch {pct:+.0f}% over baseline"},
@@ -55,6 +56,7 @@
     {"id": "vague", "row": "language", "feature": "vague", "dir": "up", "profile": "improv", "prior": [0.01, 0.02], "zones": [], "text": "vague wording: {vague_list}"},
     {"id": "self_correct", "row": "language", "feature": "corrections", "dir": "up", "profile": "improv", "prior": [0.01, 0.02], "zones": [], "text": "self-corrections: {corrections_list}"},
     {"id": "llm_language", "row": "language", "feature": "llm_language", "dir": "up", "profile": "$llm", "prior": [0.2, 0.2], "zones": [], "text": "{llm_language_why}"},
-    {"id": "contradiction", "row": "consistency", "feature": "contradiction", "dir": "up", "profile": "neutral", "prior": [0.0, 0.25], "zones": [], "text": "{contradiction_why}"}
+    {"id": "contradiction", "row": "consistency", "feature": "contradiction", "dir": "up", "profile": "neutral", "prior": [0.0, 0.25], "zones": [], "text": "{contradiction_why}"},
+    {"id": "implausible", "row": "content", "feature": "implausibility", "dir": "up", "profile": "neutral", "prior": [0.0, 0.25], "zones": [], "text": "{implausibility_why}"}
   ]
 }

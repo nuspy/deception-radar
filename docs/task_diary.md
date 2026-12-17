@@ -17,10 +17,7 @@
 
 ## Decisioni in attesa dell'utente
 
-- Etichetta di contenuto ben visibile («CONTRADICTED BY SOURCES») accanto al verdetto del radar.
-- Funzione LLM di plausibilità del contenuto dal vivo.
-- Riconoscere i discorsi letti o provati e scriverlo sullo schermo.
-- Percorso della pagina pubblicata: «deceptios-radar» come scritto, o «deception-radar».
+- Nessuna.
 
 ## Fatti
 
@@ -73,6 +70,20 @@
 - 17/12/2026 — Valutazione umana da 0 a 100 su: veritiera, menzogna, inventata, poco convinta, non informata.
 - 17/12/2026 — Nel riscontro «confirmed» vale solo con fonti indipendenti da chi parla; le fonti dello
   stesso schieramento sono «allineate».
+- 17/12/2026 — L'indice di menzogna viene solo da voce ed espressioni. Parole, contraddizioni e
+  plausibilità sono note fuori indice; le altre notizie sono solo un rimando neutro e non fanno da
+  etichetta nei profili (in tempo di guerra la propaganda degrada le notizie).
+- 17/12/2026 — Aggiunta la plausibilità del contenuto con un LLM: solo fatti tecnici, storici e di
+  contesto, niente notizie né ricerche in rete; fuori dall'indice.
+- 17/12/2026 — Niente avviso per i discorsi letti o provati. Niente etichetta «CONTRADICTED BY SOURCES».
+- 17/12/2026 — La pagina pubblicata passa a tadamoo.com/deception-radar/the-speech.html.
+- 17/12/2026 — La rete del volto diventa rossa man mano che i tratti si avvicinano alla menzogna e
+  azzurro elettrico sui tratti di chi dice il vero (prima era bianca con zone rosse).
+- 17/12/2026 — Radar più severo: soglie 0,50 (attenzione) e 0,65 (menzogna), curva più ripida
+  (b 3,1, prove da 0,8 deviazioni). Il discorso di prova passa da 5 a 10 frasi segnalate su 21.
+- 17/12/2026 — Domanda aperta, solo analizzata: frasi spezzate da Whisper (es. chip dalle
+  lavastoviglie + «per riparare l'hardware militare»). Proposta: riunire i frammenti che continuano
+  la frase prima e far valutare all'LLM le singole parti. Da fare solo se l'utente lo chiede.
 
 ## Altri progetti aperti
 

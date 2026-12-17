@@ -36,8 +36,9 @@ class Settings:
     baseline_mode: str = "start"
     baseline_seconds: float = 60.0
     # soglie dell'indice (0..1)
-    attention_threshold: float = 0.55
-    lie_threshold: float = 0.70
+    # più severe dal 17/12/2026 (richiesta dell'utente: il radar era troppo generoso)
+    attention_threshold: float = 0.50
+    lie_threshold: float = 0.65
     # secondi guardati dopo la fine della frase (reazioni a posteriori)
     tail_seconds: float = 1.5
     # pagina HTML: quanti secondi prima della frase parte il video

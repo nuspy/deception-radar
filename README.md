@@ -41,11 +41,18 @@ Riga di comando: `python -m radar analyze <file o link>`, `python -m radar expor
 | Volto | MediaPipe Face Landmarker (478 punti, 52 coefficienti, posa); persone riconosciute tra un'inquadratura e l'altra con SFace; il soggetto è chi sta più in scena, o chi scegli |
 | Segnali del volto | sguardo distolto o fisso, ammiccamenti (frequenza, soppressione, rimbalzo dopo la frase), micro-espressioni sotto 0,5 s, labbra serrate, sopracciglia, asimmetria, sorriso senza occhi, rigidità della testa, cenni in contrasto con sì/no, mano al volto, battito dal colore della pelle (sperimentale) |
 | Voce | Silero VAD, altezza e intensità, jitter, shimmer, armonicità (Praat), parlanti con WavLM; il soggetto è la voce che muove le labbra del soggetto |
-| Parole | Whisper large-v3 con i tempi delle parole; esitazioni, attenuazioni, rafforzativi, vaghezza, autocorrezioni, distanza; LLM se configurato |
+| Parole | Whisper large-v3 con i tempi delle parole; servono al ritmo (pause, esitazioni, velocità, tempo di risposta) e a dividere le frasi |
 | Fusione | punteggio trasparente a pesi (`radar/assets/signals.json`), curva logistica → indice; profilo di controllo → **LIE**, profilo d'improvvisazione → **FABRICATED** |
 
+**L'indice viene solo da voce ed espressioni** (regola decisa il 17/12/2026). Le analisi delle parole
+(attenuazioni, vaghezza, contraddizioni, giudizio di un LLM sul linguaggio) e la plausibilità del
+contenuto si vedono come note grigie «not in index»: non spostano l'indice. Le altre notizie trovate in
+rete sono solo un rimando («See also: other reports disagree · 3 sources»), mai un verdetto.
+
 Ogni verdetto porta la spiegazione (i tre segnali più pesanti con valore misurato e valore di base),
-le zone del volto coinvolte (rete rossa) e l'andamento dell'indice durante la frase.
+le zone del volto coinvolte e l'andamento dell'indice durante la frase. La rete del volto diventa rossa
+man mano che i tratti si avvicinano alla menzogna e azzurro elettrico sui tratti di chi dice il vero.
+Soglie predefinite: 0,50 per «ATTENTION RAISED», 0,65 per il verdetto (Impostazioni).
 
 ## Sorgenti
 
@@ -67,13 +74,21 @@ le zone del volto coinvolte (rete rossa) e l'andamento dell'indice durante la fr
    un clic porta il video a pochi secondi prima e apre la spiegazione dettagliata.
 3. **Video degli spezzoni**: un cartello e lo spezzone per ogni frase segnalata, fonti in coda.
 
-## Riscontro in rete (a posteriori)
+## Altre notizie (a posteriori, solo rimando)
 
 Di base tramite **TaDaMoo in A2A** (`http://127.0.0.1:7232`, capacità `ricerca`); in alternativa
 ricerca diretta (DuckDuckGo o Firecrawl locale, acceso e spento dal radar) con giudizio di un LLM.
-Esiti: contradicted, confirmed, **only aligned sources**, mixed, no public record, appears invented.
-«Confirmed» richiede almeno una fonte **indipendente** da chi parla e che sostenga l'affermazione
-esatta (regola decisa il 17/12/2026). L'esito sta accanto al verdetto del radar, non lo cambia.
+Le fonti si classificano come indipendenti o allineate a chi parla e l'esito si mostra in modo neutro:
+other reports agree / disagree / partly agree, reported only by aligned sources, no other reports
+found. In tempo di guerra la propaganda degrada le notizie: **non entrano nell'indice né nei profili**,
+restano un rimando con i link.
+
+## Plausibilità del contenuto
+
+Funzione LLM «Content plausibility» (di base TaDaMoo agente): ragiona solo su fatti tecnici, storici,
+economici e di contesto, **senza notizie né ricerche in rete**, e dà 0-100 con ragionamento, supposizioni
+e «cosa dovrebbe essere vero». È una nota accanto alla frase, fuori dall'indice. Dal vivo se la strada è
+configurata, oppure a posteriori con «Check content plausibility» o `python -m radar plausibility <sessione>`.
 
 ## LLM e harness: tutto configurabile
 
@@ -86,8 +101,8 @@ in stile OpenAI). Senza strada il radar usa spiegazioni a modello fisso e conteg
 
 Nella scheda di ogni frase cinque cursori 0–100: veritiera, menzogna consapevole, inventata, poco
 convinta / in dubbio, non informata (legge un testo altrui). La pagina **People** raccoglie i video di
-una persona: linea di base da tutti i suoi video e, con abbastanza frasi etichettate (10 false, 30
-vere), pesi personali usati solo se, lasciando fuori un video alla volta, funzionano meglio dei pesi
+una persona: linea di base da tutti i suoi video e, con abbastanza frasi etichettate da te (10 false,
+30 vere; le notizie non fanno da etichetta), pesi personali usati solo se, lasciando fuori un video alla volta, funzionano meglio dei pesi
 generali.
 
 ## Prove

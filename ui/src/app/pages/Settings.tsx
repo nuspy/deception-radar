@@ -371,12 +371,12 @@ function Search({ toast }: T) {
   );
   return (
     <div>
-      <h2 className="eyebrow">Online verification</h2>
+      <h2 className="eyebrow">Other reports (reference only, never in the index)</h2>
       <div className="field">
         <label htmlFor="fcm">Who searches, reads and judges</label>
         <select id="fcm" value={r.factcheck.mode} onChange={(e) => setR({ ...r, factcheck: { ...r.factcheck, mode: e.target.value } })}>
           <option value="harness">An external harness does all of it</option>
-          <option value="direct">The radar: search and reading below, judgement by the “Fact check judgement” route</option>
+          <option value="direct">The radar: search and reading below, comparison by the “Other reports comparison” route</option>
         </select>
       </div>
       {r.factcheck.mode === "harness" && <div className="field"><label>Harness</label>{H(r.factcheck.harness, (x) => setR({ ...r, factcheck: { ...r.factcheck, harness: x } }), "Fact check harness")}</div>}

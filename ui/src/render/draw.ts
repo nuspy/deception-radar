@@ -21,8 +21,24 @@ export function fitRect(box: Rect, vw: number, vh: number): Rect {
   return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };
 }
 
-function zoneHeat(zones: Record<string, number>, alarm: number, z: string): number {
-  return Math.max(zones[z] ?? 0, alarm * 0.85);
+/** Colore di una zona da -1 (azzurro elettrico: tratti di chi dice il vero) a +1 (rosso: tratti che
+ *  si avvicinano alla menzogna). Le zone dei segnali e l'allarme vincono sul tono di tutta la rete. */
+function zoneTint(st: ViewState, z: string): number {
+  const red = Math.max(st.zones[z] ?? 0, st.meshAlarm * 0.85, Math.max(0, st.tone) * 0.55);
+  if (red > 0.05) return red;
+  return st.tone < 0 ? st.tone : 0;
+}
+
+function edgeColor(v: number, baseAlpha: number): string {
+  if (v > 0.05) return rgba(C.red, 0.35 + 0.5 * v);
+  if (v < -0.05) return rgba(C.truth, Math.min(0.95, baseAlpha + 0.45 * -v));
+  return `rgba(244,250,255,${baseAlpha})`;
+}
+
+function pointColor(v: number): string {
+  if (v > 0.05) return mix(C.white, C.red, Math.min(1, 0.4 + v));
+  if (v < -0.05) return mix(C.white, C.truth, Math.min(1, 0.35 + 0.65 * -v));
+  return C.white;
 }
 
 /** La rete del volto sopra il video, con il mirino agli angoli. `vr`: dove sta il video. */
@@ -36,8 +52,8 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, vr: Rect, st: ViewSta
   ctx.save();
   ctx.lineWidth = Math.max(0.6, 0.9 * scale);
   for (const [a, b] of MESH.edges) {
-    const heat = Math.max(zoneHeat(st.zones, alarm, SUB_ZONE[a]), zoneHeat(st.zones, alarm, SUB_ZONE[b]));
-    ctx.strokeStyle = heat > 0.05 ? rgba(C.red, 0.35 + 0.5 * heat) : "rgba(244,250,255,0.38)";
+    const ta = zoneTint(st, SUB_ZONE[a]), tb = zoneTint(st, SUB_ZONE[b]);
+    ctx.strokeStyle = edgeColor(Math.abs(ta) >= Math.abs(tb) ? ta : tb, 0.38);
     ctx.beginPath();
     ctx.moveTo(X(a), Y(a));
     ctx.lineTo(X(b), Y(b));
@@ -45,8 +61,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, vr: Rect, st: ViewSta
   }
   const r = Math.max(1.1, 1.6 * scale);
   for (let i = 0; i < K; i++) {
-    const heat = zoneHeat(st.zones, alarm, SUB_ZONE[i]);
-    ctx.fillStyle = heat > 0.05 ? mix(C.white, C.red, Math.min(1, 0.4 + heat)) : C.white;
+    ctx.fillStyle = pointColor(zoneTint(st, SUB_ZONE[i]));
     ctx.beginPath();
     ctx.arc(X(i), Y(i), r, 0, Math.PI * 2);
     ctx.fill();
@@ -155,19 +170,17 @@ export function drawMeshCircle(ctx: CanvasRenderingContext2D, cx: number, cy: nu
       const [x, y] = rot(i);
       pts.push([cx + x * s, cy + y * s + R * 0.02]);
     }
-    const alarm = st.meshAlarm;
     ctx.lineWidth = 1;
     for (const [a, b] of MESH.edges) {
-      const heat = Math.max(zoneHeat(st.zones, alarm, SUB_ZONE[a]), zoneHeat(st.zones, alarm, SUB_ZONE[b]));
-      ctx.strokeStyle = heat > 0.05 ? rgba(C.red, 0.45 + 0.5 * heat) : "rgba(244,250,255,0.72)";
+      const ta = zoneTint(st, SUB_ZONE[a]), tb = zoneTint(st, SUB_ZONE[b]);
+      ctx.strokeStyle = edgeColor(Math.abs(ta) >= Math.abs(tb) ? ta : tb, 0.72);
       ctx.beginPath();
       ctx.moveTo(pts[a][0], pts[a][1]);
       ctx.lineTo(pts[b][0], pts[b][1]);
       ctx.stroke();
     }
     for (let i = 0; i < K; i++) {
-      const heat = zoneHeat(st.zones, alarm, SUB_ZONE[i]);
-      ctx.fillStyle = heat > 0.05 ? mix(C.white, C.red, Math.min(1, 0.45 + heat)) : C.white;
+      ctx.fillStyle = pointColor(zoneTint(st, SUB_ZONE[i]));
       ctx.beginPath();
       ctx.arc(pts[i][0], pts[i][1], R * 0.017, 0, Math.PI * 2);
       ctx.fill();
@@ -235,7 +248,7 @@ export function drawWave(ctx: CanvasRenderingContext2D, r: Rect, tl: Timeline, t
     if (started) {
       const xEnd = r.x + ((t - a) / (b - a)) * r.w;
       ctx.lineTo(xEnd, r.y + r.h * (0.95 - 0.85 * lastP));
-      ctx.strokeStyle = lastP >= (tl.meta.thresholds?.attention ?? 0.55) ? C.red : C.white;
+      ctx.strokeStyle = lastP >= (tl.meta.thresholds?.attention ?? 0.5) ? C.red : C.white;
       ctx.lineWidth = 1.6 * scale;
       ctx.stroke();
     }
@@ -289,7 +302,7 @@ export function drawPanel(ctx: CanvasRenderingContext2D, r: Rect, st: ViewState,
 
   // scheda di stato
   const cardW = 400 * s, cardH = 150 * s;
-  const tone = st.phase === "locked" ? TONE[labelColor(st.label, st.p)] : (st.p != null && st.p >= (tl.meta.thresholds?.attention ?? 0.55) ? C.red : C.cyan);
+  const tone = st.phase === "locked" ? TONE[labelColor(st.label, st.p)] : (st.p != null && st.p >= (tl.meta.thresholds?.attention ?? 0.5) ? C.red : C.cyan);
   ctx.fillStyle = rgba(tone, st.phase === "locked" && st.tag ? 0.14 : 0.06);
   roundRect(ctx, x, y, cardW, cardH, 10 * s);
   ctx.fill();
@@ -354,8 +367,8 @@ export function drawPanel(ctx: CanvasRenderingContext2D, r: Rect, st: ViewState,
   }
   if (st.external) {
     y += 26 * s;
-    ctx.fillStyle = st.external.startsWith("✓ Confirmed") ? C.green : C.amber;
-    ctx.font = `600 ${15 * s}px ${FONT.mono}`;
+    ctx.fillStyle = C.muted;
+    ctx.font = `500 ${14 * s}px ${FONT.mono}`;
     ctx.fillText(st.external, x, y);
   }
   y = Math.max(y + 34 * s, r.y + 30 * s + 2 * R + 64 * s);
@@ -365,15 +378,17 @@ export function drawPanel(ctx: CanvasRenderingContext2D, r: Rect, st: ViewState,
   ctx.font = `600 ${13 * s}px ${FONT.mono}`;
   ctx.fillText("SIGNALS", x, y);
   y += 8 * s;
-  const rows = st.rows.filter((row) => row.level !== "na" || ["voice", "gaze", "blink", "micro"].includes(row.id)).slice(0, 8);
+  // prima le righe dell'indice (voce ed espressioni), poi le note fuori indice
+  const rows = st.rows.filter((row) => row.level !== "na" || ["voice", "gaze", "blink", "micro"].includes(row.id))
+    .sort((a, b) => Number(!!a.info) - Number(!!b.info)).slice(0, 8);
   const colW = (r.w - 2 * pad - 30 * s) / 2;
   rows.forEach((row, i) => {
     const cx = x + (i % 2) * (colW + 30 * s);
     const cy = y + Math.floor(i / 2) * 32 * s + 26 * s;
-    ctx.fillStyle = C.text;
+    ctx.fillStyle = row.info ? C.muted : C.text;
     ctx.font = `500 ${16 * s}px ${FONT.body}`;
     ctx.textAlign = "left";
-    ctx.fillText(row.label, cx, cy);
+    ctx.fillText(row.info ? `${row.label} (not in index)` : row.label, cx, cy);
     ctx.fillStyle = LEVEL_COLOR[row.level] ?? C.muted;
     ctx.font = `600 ${15 * s}px ${FONT.mono}`;
     ctx.textAlign = "right";
@@ -463,7 +478,7 @@ export function drawTitleCard(ctx: CanvasRenderingContext2D, W: number, H: numbe
   ctx.font = `500 ${24 * s}px ${FONT.mono}`;
   ctx.fillText(sub, 160 * s, y + 30 * s);
   if (external) {
-    ctx.fillStyle = C.amber;
+    ctx.fillStyle = C.muted;
     ctx.fillText(external, 160 * s, y + 76 * s);
   }
   ctx.restore();

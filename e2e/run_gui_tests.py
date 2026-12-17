@@ -418,19 +418,22 @@ def t_lite(run: Run, page, mob, cam_page=None):
     return {"images": [img, img2], "details": f"{n} claims in the on-device evidence list"}
 
 
-@test("T16", "Online verification from the GUI", "Pressed “Verify claims online” (route from Settings: TaDaMoo via A2A).",
-      "Each flagged claim gets an outcome with sources; the evidence card shows “External record”.", slow=True)
+@test("T16", "Other reports from the GUI", "Pressed “Find other reports” (route from Settings: TaDaMoo via A2A).",
+      "Each flagged claim gets neutral references (“See also: …”); the index of the claims does not change.", slow=True)
 def t_factcheck(run: Run, page, mob):
     sid = run.state["sid"]
     page.goto(BASE + f"/#/s/{sid}")
     page.get_by_role("tab", name="Verify & export").click()
+    before = {c["id"]: (c.get("verdict") or {}).get("p") for c in requests.get(f"{BASE}/api/sessions/{sid}/timeline", timeout=60).json()["claims"]}
     page.get_by_label("Claims to verify").select_option("flagged")
     t0 = time.time()
-    page.get_by_role("button", name="Verify claims online").click()
+    page.get_by_role("button", name="Find other reports").click()
     call = run.find_call(t0, "POST", f"/api/sessions/{sid}/factcheck")
     check(call["body"] == {"scope": "flagged"}, f"corpo: {call['body']}")
     job = run.wait_job(sid, "factcheck", t0, 3600)
     res = job["result"] or {}
+    after = {c["id"]: (c.get("verdict") or {}).get("p") for c in requests.get(f"{BASE}/api/sessions/{sid}/timeline", timeout=60).json()["claims"]}
+    check(before == after, "le altre notizie hanno cambiato l'indice di qualche frase")
     page.reload()
     page.get_by_role("tab", name="Evidence index").click()
     page.locator(".ev .ev-head").first.click()
@@ -509,6 +512,32 @@ def t_extension(run: Run, page, mob):
         shutil.copyfile(shot, run.dir / "T19_extension.png")
         imgs.append("T19_extension.png")
     return {"images": imgs, "details": r.stdout.strip()[-400:]}
+
+
+@test("T20", "Content plausibility from the GUI", "Pressed “Check content plausibility” (LLM reasoning only, no news).",
+      "Each claim shows “Content plausibility n/100 · not in index” with reasoning and assumptions; the index does not change.", slow=True)
+def t_plausibility(run: Run, page, mob):
+    sid = run.state["sid"]
+    before = {c["id"]: (c.get("verdict") or {}).get("p") for c in requests.get(f"{BASE}/api/sessions/{sid}/timeline", timeout=60).json()["claims"]}
+    page.goto(BASE + f"/#/s/{sid}")
+    page.reload()
+    page.get_by_role("tab", name="Verify & export").click()
+    t0 = time.time()
+    page.get_by_role("button", name="Check content plausibility").click()
+    call = run.find_call(t0, "POST", f"/api/sessions/{sid}/plausibility")
+    check(call["body"] == {"scope": "all"}, f"corpo: {call['body']}")
+    job = run.wait_job(sid, "plausibility", t0, 3600)
+    tl = requests.get(f"{BASE}/api/sessions/{sid}/timeline", timeout=60).json()
+    after = {c["id"]: (c.get("verdict") or {}).get("p") for c in tl["claims"]}
+    check(before == after, "la plausibilità ha cambiato l'indice di qualche frase")
+    n = sum(1 for c in tl["claims"] if (c.get("llm") or {}).get("plausibility") is not None)
+    check(n > 0, "nessuna frase con la plausibilità")
+    page.reload()
+    page.get_by_role("tab", name="Evidence index").click()
+    head = page.locator(".ev .ev-head").first
+    if head.get_attribute("aria-expanded") != "true":
+        head.click()
+    return {"images": [run.shot(page, "T20_plausibility", True)], "details": f"{n} claims with plausibility; {job['result']}"}
 
 
 # --- pagina di revisione ------------------------------------------------------------

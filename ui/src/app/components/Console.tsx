@@ -161,7 +161,9 @@ export function Console({ tl, sid, running, thumb, live, compact, handleRef, onT
     view.eyebrow.startsWith("IS ") ? `${engine} ${view.eyebrow}` : view.eyebrow;
   const flaggedMarks = tl.claims.filter((c) => c.verdict && (c.verdict.label === "LIE" || c.verdict.label === "FABRICATED"));
   const duration = Math.max(tl.meta.duration || 0, tl.head, 1);
-  const visibleRows = view.rows.filter((r) => r.level !== "na" || ["voice", "gaze", "blink", "micro"].includes(r.id));
+  // prima le righe dell'indice (voce ed espressioni), poi le note fuori indice (parole, plausibilità)
+  const visibleRows = view.rows.filter((r) => r.level !== "na" || ["voice", "gaze", "blink", "micro"].includes(r.id))
+    .sort((a, b) => Number(!!a.info) - Number(!!b.info));
 
   const scrubTo = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -246,14 +248,14 @@ export function Console({ tl, sid, running, thumb, live, compact, handleRef, onT
         <div>
           <div className="eyebrow">Claim</div>
           <p className="claim-text">{view.claimText ? `“${view.claimText.replace(/^“|”$/g, "")}”` : "—"}</p>
-          {view.external && <div className={`claim-ext${view.external.startsWith("✓ Confirmed") ? " ok" : ""}`}>{view.external}</div>}
+          {view.external && <div className="claim-ext">{view.external}</div>}
         </div>
         <div>
           <div className="eyebrow">Signals</div>
           <div className="signals">
             {visibleRows.map((r) => (
-              <div className="sig" key={r.id}>
-                <span className="sig-name">{r.label}</span>
+              <div className={`sig${r.info ? " sig-info" : ""}`} key={r.id}>
+                <span className="sig-name">{r.label}{r.info && <small className="sig-tag">not in index</small>}</span>
                 <span className="sig-val" data-level={r.level}>{r.value}</span>
               </div>
             ))}

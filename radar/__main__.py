@@ -32,6 +32,8 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("session")
     f.add_argument("--all", action="store_true")
     f.add_argument("--claims", help="id delle affermazioni, separati da virgole")
+    pl = sub.add_parser("plausibility")
+    pl.add_argument("session")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -70,7 +72,10 @@ def main(argv: list[str] | None = None) -> int:
     def printer(j):
         print(f"\r{j.state} {j.progress * 100:5.1f}% {j.message[:80]:80s}", end="", flush=True)
 
-    if args.cmd == "export":
+    if args.cmd == "plausibility":
+        from .plausibility_job import run_plausibility
+        j = jobs.start("plausibility", sess.id, {}, lambda jb: run_plausibility(sess, jb), printer)
+    elif args.cmd == "export":
         from .export import run_export
         j = jobs.start(f"export-{args.kind}", sess.id, {}, lambda jb: run_export(sess, args.kind, jb, {}), printer)
     else:

@@ -17,6 +17,9 @@ export interface ViewState {
   zones: Record<string, number>;
   /** tutta la rete in rosso (esito LIE/FABRICATED appena chiuso) */
   meshAlarm: number;
+  /** tono di tutta la rete: verso +1 rosso (tratti che si avvicinano alla menzogna), verso -1 azzurro
+   *  elettrico (tratti di chi dice il vero), 0 bianco */
+  tone: number;
   why: string;
   external: string | null;
   frame: { pts: Int16Array; bbox: Int16Array | null } | null;
@@ -46,32 +49,39 @@ function interp(progress: [number, number][] | undefined, t: number, fallback: n
   return progress[progress.length - 1][1];
 }
 
-const EXT_TEXT: Record<string, string> = {
-  contradicted: "Contradicted by",
-  confirmed: "Confirmed by",
-  "only aligned sources": "Only aligned sources:",
-  mixed: "Partly supported by",
-  "no public record": "No public record",
-  "appears invented": "Appears invented",
+// Le altre notizie sono solo un rimando: non danno l'indice e non si presentano come verdetto
+// (regola dell'utente, 17/12/2026: in tempo di guerra la propaganda degrada le notizie).
+export const EXT_TEXT: Record<string, string> = {
+  contradicted: "Other reports disagree",
+  confirmed: "Other reports agree",
+  "only aligned sources": "Reported only by aligned sources",
+  mixed: "Other reports partly agree",
+  "no public record": "No other reports found",
+  "appears invented": "Not found in other reports",
+  error: "Search failed",
 };
 
 export function externalLine(c: Claim | null): string | null {
   const x = c?.external_check;
   if (!x || x.outcome === "error") return null;
   const head = EXT_TEXT[x.outcome] ?? x.outcome;
-  if (x.outcome === "no public record") return "No public record";
-  if (x.outcome === "appears invented") return `Appears invented${x.summary ? ": " + x.summary : ""}`;
-  const src = x.sources?.[0];
-  const who = x.summary || [src?.publisher || src?.title, src?.date?.slice(0, 4)].filter(Boolean).join(", ");
-  return `✓ ${head}${who ? " " + who : ""}`;
+  const n = x.sources?.length ?? 0;
+  return `See also: ${head}${n ? ` · ${n} source${n === 1 ? "" : "s"}` : ""}`;
 }
 
 /**
  * `live`: true per una sessione dal vivo vista nell'ultimo istante (usa l'indice parziale del
  * tratto ancora aperto quando la frase non è ancora trascritta).
  */
+/** Tono della rete dall'indice: rosso man mano che si avvicina alla soglia, azzurro quando è basso. */
+export function toneFor(p: number, th: { attention: number; lie: number }): number {
+  const low = th.attention * 0.6;
+  if (p >= low) return Math.min(1, (p - low) / Math.max(0.05, th.lie - low));
+  return -Math.min(1, (low - p) / Math.max(0.05, low));
+}
+
 export function deriveState(tl: Timeline, t: number, live = false): ViewState {
-  const th = tl.meta.thresholds ?? { attention: 0.55, lie: 0.7 };
+  const th = tl.meta.thresholds ?? { attention: 0.5, lie: 0.65 };
   const subj = tl.claims.filter((c) => c.role !== "other");
   let active: Claim | null = null;
   let last: Claim | null = null;
@@ -96,13 +106,21 @@ export function deriveState(tl: Timeline, t: number, live = false): ViewState {
 
   // 1) una frase in corso
   if (active && (active.verdict || active.progress) && !hold) {
-    const p = interp(active.progress, t, active.verdict?.p ?? 0.1);
+    let p = interp(active.progress, t, active.verdict?.p ?? 0.1);
+    // a posteriori l'esito è noto: l'indice parziale (finestre corte, rumorose) scivola verso di esso
+    // man mano che la frase procede, così la rete non resta rossa su una frase giudicata sincera
+    if (!live && active.verdict) {
+      const k = Math.min(1, Math.max(0, (t - active.start) / Math.max(0.5, active.end - active.start)));
+      p = p * (1 - k) + active.verdict.p * k;
+    }
     const raised = p >= th.attention;
-    if (raised) for (const z of active.zones ?? []) zones[z] = Math.max(zones[z] ?? 0, 0.6 + 0.4 * Math.min(1, (p - th.attention) / 0.3));
+    const tone = toneFor(p, th);
+    // le zone dei segnali della frase si scaldano per prime, mentre l'indice sale verso la soglia
+    if (tone > 0) for (const z of active.zones ?? []) zones[z] = Math.max(zones[z] ?? 0, Math.min(1, 0.25 + tone));
     return {
       t, phase: "analysing", label: null, p, claim: active, claimText: active.text,
       eyebrow: raised ? "ATTENTION RAISED" : prevFlag ? "ATTENTION LOWERED" : "IS ANALYSING…",
-      rows: active.rows ?? emptyRows("measuring…"), zones, meshAlarm: 0,
+      rows: active.rows ?? emptyRows("measuring…"), zones, meshAlarm: 0, tone,
       why: raised ? (active.explanation_llm || active.explanation || "") : "",
       external: null, frame, tag: null,
     };
@@ -111,11 +129,12 @@ export function deriveState(tl: Timeline, t: number, live = false): ViewState {
   if (live && tl.liveRun && tl.head - tl.liveRun.t < 1.5 && !hold) {
     const r = tl.liveRun;
     const raised = r.p >= th.attention;
-    if (raised) for (const z of r.zones) zones[z] = Math.max(zones[z] ?? 0, 0.8);
+    const tone = toneFor(r.p, th);
+    if (tone > 0) for (const z of r.zones) zones[z] = Math.max(zones[z] ?? 0, Math.min(1, 0.25 + tone));
     return {
       t, phase: "analysing", label: null, p: r.p, claim: null, claimText: tl.partial?.text ? `“${tl.partial.text}”` : "…",
       eyebrow: raised ? "ATTENTION RAISED" : prevFlag ? "ATTENTION LOWERED" : "IS ANALYSING…",
-      rows: r.rows, zones, meshAlarm: 0, why: "", external: null, frame, tag: null,
+      rows: r.rows, zones, meshAlarm: 0, tone, why: "", external: null, frame, tag: null,
     };
   }
   // 3) l'ultimo esito, per qualche secondo dopo la fine della frase
@@ -124,20 +143,23 @@ export function deriveState(tl: Timeline, t: number, live = false): ViewState {
     const flagged = v.label === "LIE" || v.label === "FABRICATED";
     const age = t - last.end;
     if (flagged) for (const z of last.zones ?? []) zones[z] = Math.max(zones[z] ?? 0, 1);
+    // GENUINE: azzurro elettrico che sfuma; UNCERTAIN: il tono del suo indice
+    const fade = Math.max(0.3, 1 - age / 9);
+    const tone = flagged ? 0 : v.label === "GENUINE" ? -0.9 * fade : toneFor(v.p, th) * fade;
     return {
       t, phase: "locked", label: v.label, p: v.p, claim: last, claimText: last.text, eyebrow: "VERDICT LOCKED",
-      rows: last.rows ?? emptyRows(), zones, meshAlarm: flagged ? Math.max(0.35, 1 - age / 9) : 0,
+      rows: last.rows ?? emptyRows(), zones, meshAlarm: flagged ? Math.max(0.35, 1 - age / 9) : 0, tone,
       why: last.explanation_llm || last.explanation || "", external: externalLine(last), frame,
       tag: flagged ? v.label : null,
     };
   }
   return {
     t, phase: "idle", label: null, p: null, claim: null, claimText: "", eyebrow: "IS LISTENING",
-    rows: emptyRows(), zones, meshAlarm: 0, why: "", external: null, frame, tag: null,
+    rows: emptyRows(), zones, meshAlarm: 0, tone: 0, why: "", external: null, frame, tag: null,
   };
 }
 
-export function labelColor(label: Label | null, p: number | null, th = { attention: 0.55, lie: 0.7 }): string {
+export function labelColor(label: Label | null, p: number | null, th = { attention: 0.5, lie: 0.65 }): string {
   if (label === "LIE") return "red";
   if (label === "FABRICATED") return "amber";
   if (label === "GENUINE") return "green";

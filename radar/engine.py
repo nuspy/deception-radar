@@ -32,7 +32,7 @@ from .audio.speakers import SpeakerClusters, embed
 from .audio.vad import StreamingVAD
 from .config import settings
 from .fusion.features import audio_features, text_features, video_features
-from .fusion.scorer import Baseline, Scorer
+from .fusion.scorer import LLM_FEATURES, Baseline, Scorer
 from .session import Session
 from .store import FaceLog
 from .text import claims as claim_split
@@ -606,10 +606,10 @@ class Analyzer:
         res = self.scorer.score(feat, det, self.baseline, prev=self._last_verdict, llm=c.get("llm"))
         if c.get("llm"):
             feat_llm = dict(feat)
-            for k in ("llm_language", "contradiction"):
+            for k in LLM_FEATURES:
                 if c["llm"].get(k) is not None:
                     feat_llm[k] = c["llm"][k]
-            det_llm = {**det, **{k + "_why": c["llm"].get(k + "_why", "") for k in ("llm_language", "contradiction")}}
+            det_llm = {**det, **{k + "_why": c["llm"].get(k + "_why", "") for k in LLM_FEATURES}}
             res = self.scorer.score(feat_llm, det_llm, self.baseline, prev=self._last_verdict, llm=c["llm"])
         progress = []
         tau = a + 1.0
@@ -681,10 +681,10 @@ class Analyzer:
             if not upd:
                 continue
             c["llm"] = {**(c.get("llm") or {}), **upd}
-            if upd.get("llm_language") is not None or upd.get("contradiction") is not None:
+            if any(upd.get(k) is not None for k in LLM_FEATURES):
                 feat = dict(c.get("features") or {})
                 det = dict(c.get("details") or {})
-                for k in ("llm_language", "contradiction"):
+                for k in LLM_FEATURES:
                     if c["llm"].get(k) is not None:
                         feat[k] = c["llm"][k]
                         det[k + "_why"] = c["llm"].get(k + "_why", "")
