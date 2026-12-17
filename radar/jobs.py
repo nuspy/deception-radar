@@ -99,6 +99,11 @@ def get(jid: str) -> Job | None:
     return _jobs.get(jid)
 
 
+def all_jobs() -> list[Job]:
+    with _lock:
+        return list(_jobs.values())
+
+
 def for_session(sid: str) -> list[dict]:
     live = [j.json() for j in _jobs.values() if j.session == sid]
     ids = {j["id"] for j in live}

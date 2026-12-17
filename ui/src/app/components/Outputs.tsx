@@ -27,12 +27,96 @@ const LIP_USES: [string, string, string][] = [
   ["silent", "Transcribe where there is no sound", "Where the person's lips move and nothing was heard, the lip-read words become a claim marked “lip-read”."],
 ];
 
-export function useLipModels() {
-  const [models, setModels] = useState<Record<string, { label: string; wer: number }> | null>(null);
+type LipModels = Record<string, { label: string; wer: number }>;
+const lipListeners = new Set<() => void>();
+
+/** I modelli di lettura labiale installati; si ricaricano da soli quando uno scaricamento finisce. */
+export function useLipModels(): LipModels | null {
+  const [models, setModels] = useState<LipModels | null>(null);
   useEffect(() => {
-    api.get("/api/lipreading").then((r) => setModels(r.installed)).catch(() => setModels({}));
+    const load = () => api.get("/api/lipreading").then((r) => setModels(r.installed)).catch(() => setModels({}));
+    load();
+    lipListeners.add(load);
+    return () => { lipListeners.delete(load); };
   }, []);
   return models;
+}
+
+/** Scarica i modelli dalle fonti dei loro autori, dopo che l'utente ne accetta i termini. */
+export function LipModelsDownload({ compact }: { compact?: boolean }) {
+  const [info, setInfo] = useState<any>(null);
+  const [langs, setLangs] = useState<string[]>([]);
+  const [accept, setAccept] = useState(false);
+  const [job, setJob] = useState<{ id: string; progress: number; message: string } | null>(null);
+  const [error, setError] = useState("");
+  const load = () => api.get("/api/lipreading").then((r) => {
+    setInfo(r);
+    const missing = Object.keys(r.available).filter((k) => !r.installed[k]);
+    setLangs((cur) => (cur.length ? cur.filter((k) => missing.includes(k)) : missing.filter((k) => ["en", "it"].includes(k))));
+    if (r.installing) setJob({ id: r.installing.id, progress: r.installing.progress, message: r.installing.message });
+  }).catch(() => undefined);
+  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (!job) return;
+    const t = window.setInterval(async () => {
+      try {
+        const j = await api.get(`/api/jobs/${job.id}`);
+        if (j.state === "done" || j.state === "error" || j.state === "canceled") {
+          setJob(null);
+          if (j.state !== "done") setError(j.error || j.state);
+          load();
+          lipListeners.forEach((f) => f());
+        } else setJob({ id: j.id, progress: j.progress, message: j.message });
+      } catch { /* si riprova */ }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [job?.id]);
+  if (!info) return null;
+  const missing = Object.entries(info.available as Record<string, { label: string; wer: number; mb: number }>)
+    .filter(([k]) => !info.installed[k]);
+  if (!missing.length && !job) return null;
+  const mb = missing.filter(([k]) => langs.includes(k)).reduce((s, [, m]) => s + (m.mb || 0), 0);
+  const start = async () => {
+    setError("");
+    try {
+      const r = await api.post("/api/lipreading/install", { langs, accept: true });
+      setJob({ id: r.job, progress: 0, message: "starting" });
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+  return (
+    <div className={compact ? "lip-dl" : "card lip-dl"}>
+      <div className="eyebrow">Lip reading models</div>
+      <h3 style={{ margin: "6px 0" }}>{Object.keys(info.installed).length ? "Download more languages" : "Download the lip reading models"}</h3>
+      {job ? (
+        <>
+          <p className="muted mono" role="status" style={{ margin: "4px 0" }}>{job.message}</p>
+          <div className="bar"><span style={{ width: `${job.progress * 100}%` }} /></div>
+        </>
+      ) : (
+        <>
+          <p className="muted" style={{ marginTop: 0 }}>{info.terms}</p>
+          <p className="muted" style={{ fontSize: "0.85rem" }}>Licenses: {Object.entries(info.sources.licenses as Record<string, string>).map(([k, u], i) => (
+            <span key={k}>{i ? " · " : ""}<a href={u} target="_blank" rel="noreferrer">{k}</a></span>))}</p>
+          <div className="lip-dl-langs" role="group" aria-label="Languages to download">
+            {missing.map(([k, m]) => (
+              <label className="check" key={k}>
+                <input type="checkbox" checked={langs.includes(k)}
+                  onChange={() => setLangs((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]))} />
+                {m.label} · ~{Math.round(m.wer)}% words wrong · {(m.mb / 1000).toFixed(1)} GB
+              </label>
+            ))}
+          </div>
+          <label className="check"><input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
+            I accept the authors' terms (research, private study, non-commercial use)</label>
+          <button className="btn primary" disabled={!accept || !langs.length} onClick={start}>
+            Download from the authors ({(mb / 1000).toFixed(1)} GB)</button>
+          {error && <p className="error">{error}</p>}
+        </>
+      )}
+    </div>
+  );
 }
 
 function LipReadingCard({ sid, done, busy, start }: { sid: string; done: boolean; busy: boolean;
@@ -49,7 +133,7 @@ function LipReadingCard({ sid, done, busy, start }: { sid: string; done: boolean
       <p className="muted" style={{ marginTop: 0 }}>A lip reading model reads the mouth of each face. It gets about 1 word in 5 wrong in
         English and 1 in 2 in other languages, so it is a second witness, never part of the index.</p>
       {none ? (
-        <p className="muted mono">No lip reading model installed: run <code>python tools/install_lipreading.py</code>.</p>
+        <LipModelsDownload compact />
       ) : (
         <>
           <div className="lip-uses">

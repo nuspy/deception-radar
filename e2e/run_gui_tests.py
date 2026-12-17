@@ -18,6 +18,7 @@ import argparse
 import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -576,6 +577,30 @@ def t_phone_upload(run: Run, page, mob):
     mob.reload()
     mob.wait_for_selector(".panel .status")
     return {"images": [run.shot(mob, "T23_phone_upload", True)], "details": f"session {new}"}
+
+
+@test("T28", "Lip reading models downloaded from the app", "On “Lip reading” (no model installed) left English and Italian ticked, accepted the authors' terms and pressed “Download from the authors”.",
+      "The models come from their authors (GitHub, Hugging Face, Dropbox) with progress; afterwards the page offers lip reading.", slow=True)
+def t_lip_download(run: Run, page, mob):
+    if requests.get(f"{BASE}/api/lipreading", timeout=10).json()["installed"]:
+        return {"details": "models already installed: skipped"}
+    page.goto(BASE + "/#/lips")
+    page.get_by_text("Download the lip reading models").wait_for()
+    img = run.shot(page, "T28_download_offer", True)
+    page.get_by_label("I accept the authors' terms").check()
+    t0 = time.time()
+    page.get_by_role("button", name=re.compile("Download from the authors")).click()
+    call = run.find_call(t0, "POST", "/api/lipreading/install")
+    check(call["body"].get("accept") is True and sorted(call["body"]["langs"]) == ["en", "it"], f"corpo: {call['body']}")
+    deadline = time.time() + 3600
+    while time.time() < deadline:
+        inst = requests.get(f"{BASE}/api/lipreading", timeout=10).json()
+        if not inst.get("installing"):
+            break
+        time.sleep(5)
+    check(sorted(inst["installed"]) == ["en", "it"], f"installati: {sorted(inst['installed'])}")
+    page.get_by_text("Read the lips in a new video").wait_for(timeout=30000)
+    return {"images": [img, run.shot(page, "T28_after_download", True)], "details": f"installed {sorted(inst['installed'])}"}
 
 
 @test("T24", "Lip reading from the GUI", "In “Verify & export” left the four lip reading uses ticked and pressed “Read lips”.",
