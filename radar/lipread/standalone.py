@@ -45,7 +45,7 @@ def run(s: Session, job, lang: str | None = None) -> dict:
     from .session import run_person
 
     if not installed():
-        raise RuntimeError("no lip reading model installed: run tools/install_lipreading.py")
+        raise RuntimeError("no lip reading model installed: download them from the Lip reading page")
     src = s.meta["source"]
     s.set(status="running")
     try:

@@ -22,6 +22,13 @@
 
 ## Fatti
 
+- 17/12/2026 — I modelli di lettura labiale li scarica l'app dalle fonti degli autori, dopo che
+  l'utente ne accetta i termini (pagina «Lip reading» → «Download the lip reading models»; anche
+  tools/install_lipreading.py): nessuna ridistribuzione, licenza rispettata (idea dell'utente).
+  Verificato che lo scaricamento parte e funziona (codice dagli autori, inglese da Hugging Face,
+  italiano da Dropbox). Su GitHub ora si pubblica tutto il ramo main, diario e piano compresi
+  (richiesta dell'utente); restano fuori sessioni analizzate e dati di prova.
+
 - 17/12/2026 — Pubblicata tadamoo.com/deception-radar/climbing-the-mirror.html (discorso di von der
   Leyen, 13 min 30 s, senza LLM, con lettura labiale): 146 frasi, 39 LIE, 2 FABRICATED, 8 incerte.
 - 17/12/2026 — Lettura labiale da sola, senza rilevatore di menzogne (richiesta dell'utente): nella

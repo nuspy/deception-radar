@@ -16,7 +16,7 @@ Models (downloaded, not in the repository)
   https://huggingface.co/microsoft/wavlm-base-plus-sv
 - Silero VAD (bundled in the silero-vad package) .......................... MIT
 
-Lip reading (optional, installed separately by tools/install_lipreading.py into third_party/)
+Lip reading (optional; downloaded by the user from the authors into third_party/, from the app or tools/install_lipreading.py)
 -------------------------------------------------------------------------------------------
 - Visual Speech Recognition for Multiple Languages / Auto-AVSR code and English model
   (Imperial College London) ............ research / non-commercial, see its LICENSE

@@ -333,9 +333,25 @@ async def factcheck(sid: str, request: Request):
 def lipreading_models():
     """I modelli di lettura labiale installati (radar/lipread), per lingua."""
     from ..lipread import MODELS, installed
+    from ..lipread.install import SIZE_MB, SOURCES, TERMS
     have = installed()
+    busy = next((j.json() for j in jobs.all_jobs() if j.kind == "lipreading-install"
+                 and j.state in ("queued", "running")), None)
     return {"installed": {k: {"label": v["label"], "wer": v["wer"]} for k, v in have.items()},
-            "available": {k: {"label": v["label"], "wer": v["wer"]} for k, v in MODELS.items()}}
+            "available": {k: {"label": v["label"], "wer": v["wer"], "mb": SIZE_MB.get(k)} for k, v in MODELS.items()},
+            "terms": TERMS, "sources": SOURCES, "installing": busy}
+
+
+@app.post("/api/lipreading/install")
+async def lipreading_install(request: Request):
+    """Scarica i modelli scelti direttamente dalle fonti dei loro autori, dopo che l'utente ne accetta i termini."""
+    d = await request.json()
+    if d.get("accept") is not True:
+        raise HTTPException(400, "the authors' terms must be accepted first")
+    from ..lipread.install import install
+    langs = [str(x) for x in d.get("langs") or []]
+    job = jobs.start("lipreading-install", None, {"langs": langs}, lambda j: install(langs, j))
+    return {"job": job.id}
 
 
 @app.post("/api/sessions/{sid}/lipreading")
@@ -348,7 +364,7 @@ async def lipreading(sid: str, request: Request):
         raise HTTPException(409, "session is still running")
     from ..lipread import installed
     if not installed():
-        raise HTTPException(400, "no lip reading model installed: run tools/install_lipreading.py")
+        raise HTTPException(400, "no lip reading model installed: download them from the Lip reading page")
     from ..lipread.session import run_lipreading
     job = jobs.start("lipreading", sid, d, lambda j: run_lipreading(s, j, uses=d.get("uses"), lang=d.get("lang")),
                      on_change=_on_job(sid))
@@ -361,7 +377,7 @@ async def lips_only(request: Request):
     d = await request.json()
     from ..lipread import installed
     if not installed():
-        raise HTTPException(400, "no lip reading model installed: run tools/install_lipreading.py")
+        raise HTTPException(400, "no lip reading model installed: download them from the Lip reading page")
     from ..lipread import standalone
     kind = d.get("kind")
     if kind == "file":

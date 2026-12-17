@@ -162,8 +162,9 @@ Teams, Zoom web, Webex, Jitsi o Whereby scegli un partecipante: il radar si apre
 Modelli di ricerca di terze parti leggono le labbra di ogni volto: **Auto-AVSR** per l'inglese (circa 19
 parole su 100 sbagliate sul loro banco di prova) e i modelli **KAIST** per italiano, spagnolo, francese e
 portoghese (circa 46–58 su 100). Le loro licenze permettono solo ricerca, studio personale e uso non
-commerciale, quindi non fanno parte di questo repository: si installano a parte, dopo averne letto i
-termini:
+commerciale, quindi non fanno parte di questo repository: **li scarica l'app dai loro autori** (GitHub,
+lo Space Hugging Face dell'autore, il Dropbox degli autori) dopo che ne accetti i termini, nella pagina
+**Lip reading** → *Download the lip reading models*. Oppure da riga di comando:
 
 ```powershell
 python tools/install_lipreading.py --accept-terms --lang en,it,es,fr,pt

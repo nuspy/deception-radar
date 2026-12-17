@@ -181,8 +181,8 @@ def run_lipreading(s, job, uses: list[str] | None = None, lang: str | None = Non
     an = load_analyzer(s)
     lang = lang or model_for(an.language)
     if not lang:
-        raise RuntimeError(f"no lip reading model for language «{an.language or '?'}»: install one with "
-                           "tools/install_lipreading.py")
+        raise RuntimeError(f"no lip reading model for language «{an.language or '?'}»: download it from the "
+                           "Lip reading page")
     video = s.path("original.mp4")
     v = s.meta.get("video") or {}
     if not video.is_file() or not v.get("width"):

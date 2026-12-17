@@ -158,7 +158,9 @@ Jitsi or Whereby, pick a participant: the radar opens in the side panel.
 Third-party research models read the lips of each face: **Auto-AVSR** for English (about 19 words in
 100 wrong on its benchmark) and **KAIST** models for Italian, Spanish, French and Portuguese (about
 46–58 in 100 wrong). Their licenses allow only research, private study and non-commercial use, so they
-are not part of this repository: install them separately, after reading their terms:
+are not part of this repository: **the app downloads them from their authors** (GitHub, the author's
+Hugging Face Space, the authors' Dropbox) once you accept their terms, on the **Lip reading** page →
+*Download the lip reading models*. Or from the command line:
 
 ```powershell
 python tools/install_lipreading.py --accept-terms --lang en,it,es,fr,pt

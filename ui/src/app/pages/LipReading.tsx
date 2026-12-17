@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, url, type SessionRow } from "../api";
 import { go } from "../router";
 import { useToast } from "../components/common";
-import { useLipModels } from "../components/Outputs";
+import { LipModelsDownload, useLipModels } from "../components/Outputs";
 
 interface Segment { start: number; end: number; text: string; heard: string; match: number | null }
 interface Result { person: number; lang: string; model: string; wer: number; segments: Segment[] }
@@ -182,7 +182,7 @@ export function LipReading({ sid }: { sid?: string }) {
       <h1 className="h-page">Lip reading</h1>
       <p className="lede">What a person's lips say, with or without sound. A second witness: the models get about 1 word in 5
         wrong in English and 1 in 2 in other languages, and nothing here enters the deception index.</p>
-      {none && <p className="error">No lip reading model installed: run <code>python tools/install_lipreading.py</code>.</p>}
+      <LipModelsDownload />
       {!none && <NewLipVideo lang={lang} onStarted={(id, jobId) => {
         go(`lips/${id}`);
         setJob({ id: jobId, progress: 0, message: "starting" });
