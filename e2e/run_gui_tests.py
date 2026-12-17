@@ -578,6 +578,57 @@ def t_phone_upload(run: Run, page, mob):
     return {"images": [run.shot(mob, "T23_phone_upload", True)], "details": f"session {new}"}
 
 
+@test("T24", "Lip reading from the GUI", "In “Verify & export” left the four lip reading uses ticked and pressed “Read lips”.",
+      "Claims show “Lip reading · not in index” with LIPS and HEARD lines and how alike they are.", slow=True)
+def t_lipreading(run: Run, page, mob):
+    sid = run.state["sid"]
+    if not requests.get(f"{BASE}/api/lipreading", timeout=10).json()["installed"]:
+        return {"details": "no lip reading model installed: skipped"}
+    page.goto(BASE + f"/#/s/{sid}")
+    page.reload()
+    page.get_by_role("tab", name="Verify & export").click()
+    t0 = time.time()
+    page.get_by_role("button", name="Read lips").click()
+    call = run.find_call(t0, "POST", f"/api/sessions/{sid}/lipreading")
+    check(sorted(call["body"].get("uses", [])) == ["offmic", "silent", "speaker", "voice"], f"corpo: {call['body']}")
+    job = run.wait_job(sid, "lipreading", t0, 1800)
+    tl = requests.get(f"{BASE}/api/sessions/{sid}/timeline", timeout=60).json()
+    read = [c for c in tl["claims"] if c.get("lipread")]
+    check(len(read) > 0, "nessuna frase letta dalle labbra")
+    page.reload()
+    page.get_by_role("tab", name="Evidence index").click()
+    page.get_by_role("button", name="All claims").first.click()
+    target = next(c for c in tl["claims"] if c.get("lipread"))
+    page.locator(".ev .ev-head", has_text=target["text"][:30]).first.click()
+    page.wait_for_selector("text=Lip reading · not in index")
+    return {"images": [run.shot(page, "T24_lipreading", True)],
+            "details": f"{len(read)} claims read; {job['result']}"}
+
+
+@test("T25", "Lip reading page", "Opened “Lip reading”, chose the analysed video and the first person, pressed “Read lips”.",
+      "A transcript from the lips, stretch by stretch, beside the video; a click replays the stretch.", slow=True)
+def t_lipread_page(run: Run, page, mob):
+    sid = run.state["sid"]
+    if not requests.get(f"{BASE}/api/lipreading", timeout=10).json()["installed"]:
+        return {"details": "no lip reading model installed: skipped"}
+    page.goto(BASE + f"/#/lips/{sid}")
+    page.wait_for_selector(".lips-person")
+    page.locator(".lips-person").first.click()
+    t0 = time.time()
+    page.get_by_role("button", name="Read lips").click()
+    call = run.find_call(t0, "POST", f"/api/sessions/{sid}/lipread-person")
+    check("person" in call["body"], f"corpo: {call['body']}")
+    run.wait_job(sid, "lipread-person", t0, 1800)
+    page.locator(".lips-seg").or_(page.get_by_text("No stretch where")).first.wait_for(timeout=60000)
+    n = page.locator(".lips-seg").count()
+    if n:
+        page.locator(".lips-seg").first.click()
+    img = run.shot(page, "T25_lips_page", True)
+    mob.goto(BASE + f"/#/lips/{sid}")
+    mob.wait_for_selector(".lips-person")
+    return {"images": [img, run.shot(mob, "T25_lips_page_phone", True)], "details": f"{n} stretches read"}
+
+
 @test("T21", "Speaking context chosen by hand", "In the evidence index opened the first claim and set “Speaking context” to “Reading a text”.",
       "The claim shows “Context: Reading a text · sensitivity ×1.6”; the session is rescored with that context.", slow=True)
 def t_context(run: Run, page, mob):

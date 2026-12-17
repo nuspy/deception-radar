@@ -29,7 +29,7 @@ from .video.mesh import encode_many
 FIELDS_CLAIM = ("id", "seg", "spk", "start", "end", "text", "status", "role", "verdict", "rows", "zones",
                 "explanation", "explanation_llm", "explanation_detail", "progress", "latency", "in_baseline", "llm", "micro",
                 "external_check", "note", "judgement", "human", "contribs", "features", "details", "context",
-                "context_set", "peak")
+                "context_set", "peak", "lipread", "lip_match", "lip_speaker", "lipread_only")
 
 
 def _frames(log: FaceLog, subject: int) -> dict:
@@ -71,7 +71,7 @@ def from_analyzer(an) -> dict:
         "meta": _meta(an.session.meta, an.duration(), subj, an.language,
                       {"attention": an.st.attention_threshold, "lie": an.st.lie_threshold}),
         "frames": _frames(an.log, subj),
-        "others": an.others_view(),
+        "others": an.others_view(), "offmic": list(an.offmic),
         "wave": base64.b64encode(bytes(an.wave)).decode("ascii"), "wave_step": 0.02,
         "words": words, "segments": segs,
         "speakers": {str(k): an.is_subject_speaker(k) for k in range(len(an.clusters.centroids))},
@@ -91,7 +91,7 @@ def from_session(s: Session) -> dict:
         "v": 1,
         "meta": _meta(s.meta, s.meta.get("duration") or 0.0, subj, tr.get("language"), th),
         "frames": _frames(log, subj if subj is not None else -1),
-        "others": emotions.others(log, subj if subj is not None else -1),
+        "others": emotions.others(log, subj if subj is not None else -1), "offmic": ev.get("offmic", []),
         "wave": base64.b64encode(wave.tobytes()).decode("ascii"), "wave_step": 0.02,
         "words": tr.get("words", []),
         "segments": [{"start": x["start"], "end": x["end"], "spk": x["spk"]} for x in tr.get("segments", [])],

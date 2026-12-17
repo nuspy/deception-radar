@@ -2,7 +2,8 @@
 
 ## In corso adesso
 
-- Niente. Si aspetta la revisione dell'utente (pagina di revisione, app sul telefono).
+- Analisi di https://m.youtube.com/watch?v=taWQHaQlt4k e pagina
+  tadamoo.com/deception-radar/climbing-the-mirror.html.
 
 ## In coda (senza GPU)
 
@@ -20,6 +21,14 @@
 - Nessuna.
 
 ## Fatti
+
+- 17/12/2026 — Lettura labiale, fuori indice: labbra e voce a confronto (nota dove non coincidono molto
+  più del solito), chi parla tra più volti, chi parla fuori microfono (sottotitolo sopra il volto),
+  frasi senza audio lette dalle labbra; pagina «Lip reading» per una persona con trascrizione, video e
+  sottotitoli. Modelli di terze parti solo ricerca (inglese Auto-AVSR; italiano, spagnolo, francese,
+  portoghese KAIST) installati a parte con tools/install_lipreading.py. Prove T24 e T25; giro senza LLM
+  23 su 23. Esito sul discorso: lettura quasi alla lettera in molte frasi; sul reel italiano ritrovate due
+  frasi che Whisper aveva perso.
 
 - 17/12/2026 — Scritto il piano di sviluppo in `docs/piano_sviluppo.md` e aggiornato con tutte le risposte.
 - 17/12/2026 — Motore Argus funzionante su file: volto, voce, parole, fusione, spiegazioni. Un video di

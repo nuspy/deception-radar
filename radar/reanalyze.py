@@ -49,6 +49,7 @@ def load_analyzer(s: Session, **overrides) -> Analyzer:
     an.micro = ev.get("micro", [])
     an.blinks = ev.get("blinks", [])
     an.heads = ev.get("heads", [])
+    an.offmic = ev.get("offmic", [])
     subj = ev.get("subject")
     if subj is not None and subj >= 0:
         an.subject_override = subj

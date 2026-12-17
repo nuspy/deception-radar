@@ -146,6 +146,32 @@ export function ClaimDetail({ c, sid, onSeek, rewind, readOnly, contexts }: { c:
             Reasoning only ({((c.llm as any).plausibility_basis || []).join(", ") || "technical, historical, contextual"}), no news, no web.</div>
         </div>
       )}
+      {(c.lipread || c.lip_speaker) && (
+        <div className="ext-box lip-box">
+          <h4>Lip reading · not in index{c.lipread ? ` · ${c.lipread.lang} model, ~${Math.round(c.lipread.wer)}% words wrong` : ""}</h4>
+          {c.lipread_only && <div className="muted" style={{ fontSize: "0.85rem" }}>No sound was heard here: the claim comes only from the lips, and its verdict only from the face.</div>}
+          {c.lipread && (
+            <>
+              <div className="lip-line"><span className="mono muted">LIPS</span><span>{c.lipread.text}</span></div>
+              {!c.lipread_only && <div className="lip-line"><span className="mono muted">HEARD</span><span>{c.lipread.heard || c.text}</span></div>}
+            </>
+          )}
+          {c.lip_match && (
+            <div className="muted mono" style={{ fontSize: "0.8rem", marginTop: 6 }}>
+              {Math.round(c.lip_match.score * 100)}% alike{c.lip_match.usual != null ? ` · usual in this video ${Math.round(c.lip_match.usual * 100)}%` : ""}
+              {c.lipread ? ` · face read ${Math.round(c.lipread.coverage * 100)}% of the claim` : ""}</div>
+          )}
+          {c.lip_match?.mismatch && (
+            <div className="tag-mismatch" style={{ padding: "6px 8px", borderRadius: 6, marginTop: 6 }}>
+              Lips and voice disagree far more than usual here: dubbing, editing, or another person speaking?</div>
+          )}
+          {c.lip_speaker && (
+            <div className="muted" style={{ fontSize: "0.85rem", marginTop: 6 }}>
+              Speaker by lip reading: person {c.lip_speaker.person} ({Object.entries(c.lip_speaker.scores)
+                .map(([p, v]) => `person ${p} ${Math.round(v * 100)}%`).join(", ")})</div>
+          )}
+        </div>
+      )}
       {(c.llm as any)?.second_opinion && (
         <div className="muted" style={{ fontSize: "0.9rem" }}>
           Second opinion (vision model, agreement {Math.round(((c.llm as any).second_opinion.agree ?? 0) * 100)}%):{" "}
@@ -247,7 +273,9 @@ export function Evidence({ tl, sid, onSeek }: { tl: Timeline; sid: string; onSee
           <article key={c.id} className="ev" data-label={c.verdict?.label}>
             <button className="ev-head" aria-expanded={open === c.id} onClick={() => setOpen(open === c.id ? null : c.id)}>
               <span className="ev-time">{fmtTime(c.start)}</span>
-              <span className="ev-text">{c.text}</span>
+              <span className="ev-text">{c.text}
+                {c.lipread_only && <span className="pill tag-lip" style={{ marginLeft: 6 }}>lip-read</span>}
+                {c.lip_match?.mismatch && <span className="pill tag-mismatch" style={{ marginLeft: 6 }}>lips ≠ voice</span>}</span>
               <LabelPill label={c.verdict?.label} p={c.verdict?.p} />
             </button>
             {open === c.id && <ClaimDetail c={c} sid={sid} onSeek={onSeek} rewind={tl.meta.rewind ?? 3} contexts={tl.meta.contexts} />}
@@ -284,7 +312,7 @@ export function Transcript({ tl, t, onSeek }: { tl: Timeline; t: number; onSeek:
                 <span key={c.id} className={`tc${cls}${now}`} role="button" tabIndex={0}
                   onClick={() => onSeek(Math.max(0, c.start - (tl.meta.rewind ?? 3)))}
                   onKeyDown={(e) => e.key === "Enter" && onSeek(Math.max(0, c.start - (tl.meta.rewind ?? 3)))}>
-                  {c.text}{" "}
+                  {c.lipread_only ? <em title="read from the lips: no sound was heard">[lips] {c.text}</em> : c.text}{" "}
                 </span>
               );
             })}

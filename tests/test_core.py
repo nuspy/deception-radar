@@ -69,6 +69,20 @@ def test_context_baseline_and_sensitivity():
     assert lo["S_raw"] < 1.6 and lo["S"] < lo["S_raw"]
 
 
+def test_lip_reading_helpers():
+    from radar.lipread.session import runs, similarity, words_in
+    from radar.lipread.worker import clean
+    assert similarity("Nearly 1,000 companies left", "NEARLY 1,000 COMPANIES LEFT") == 1.0
+    assert similarity("the sanctions are here to stay", "sections are here to sell") > 0.4
+    assert similarity("", "anything") == 0.0
+    # tratti continui di almeno 25 fotogrammi; i buchi brevi restano dentro, uno stacco lungo divide
+    pts = [[0]] * 30 + [None] * 2 + [[0]] * 10 + [None] * 10 + [[0]] * 26
+    assert runs(pts) == [(0, 42), (52, 78)]
+    words = [{"w": "a", "s": 0.0, "e": 0.2}, {"w": "b", "s": 2.0, "e": 2.3}, {"w": "c", "s": 5.0, "e": 5.2}]
+    assert words_in(words, [(1.8, 2.5), (4.9, 5.5)]) == "b c"
+    assert clean("<unk>uello dall<unk>applicazione  <unk>") == "uello dall'applicazione"
+
+
 def test_language_features_count_hedges_and_repeats():
     f = lang.features("I think I I probably did, honestly, something like that", "en")
     assert f["hedges_n"] >= 2 and f["boosters_n"] == 1 and f["corrections_n"] >= 1 and f["vague_n"] >= 1

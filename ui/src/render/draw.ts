@@ -46,6 +46,7 @@ function pointColor(v: number): string {
 /** La rete del volto sopra il video, con il mirino agli angoli. `vr`: dove sta il video. */
 export function drawOverlay(ctx: CanvasRenderingContext2D, vr: Rect, st: ViewState, scale = 1): void {
   drawOthers(ctx, vr, st, scale);
+  drawOffMic(ctx, vr, st, scale);
   const f = st.frame;
   if (!f) return;
   const P = f.pts;
@@ -136,6 +137,40 @@ function drawOthers(ctx: CanvasRenderingContext2D, vr: Rect, st: ViewState, scal
     ctx.fillStyle = C.white;
     ctx.textBaseline = "middle";
     ctx.fillText(text, px + 7 * scale, py + ph / 2 + 1);
+  }
+  ctx.restore();
+}
+
+/** Chi parla fuori microfono: le parole lette dalle labbra, come un sottotitolo sotto il suo volto. */
+function drawOffMic(ctx: CanvasRenderingContext2D, vr: Rect, st: ViewState, scale: number): void {
+  if (!st.offmic.length) return;
+  ctx.save();
+  const fs = Math.max(11, 14 * scale);
+  for (const o of st.offmic) {
+    const [bx0, , bx1, by1] = o.bbox;
+    const cx = vr.x + ((bx0 + bx1) / 2 / 10000) * vr.w;
+    const y1 = vr.y + (by1 / 10000) * vr.h;
+    const maxW = Math.min(vr.w * 0.6, 520 * scale);
+    ctx.font = `500 ${fs}px ${FONT.body}`;
+    const lines = wrapLines(ctx, `“${o.text}”`, maxW - 20 * scale, 3);
+    const head = "LIP-READ · OFF-MIC";
+    const w = Math.max(...lines.map((l) => ctx.measureText(l).width), 150 * scale) + 20 * scale;
+    const h = (lines.length + 1) * (fs + 5 * scale) + 12 * scale;
+    const x = Math.max(vr.x + 4, Math.min(vr.x + vr.w - w - 4, cx - w / 2));
+    const y = Math.min(vr.y + vr.h - h - 4, y1 + 8 * scale);
+    ctx.fillStyle = "rgba(7,19,31,0.85)";
+    roundRect(ctx, x, y, w, h, 6 * scale);
+    ctx.fill();
+    ctx.strokeStyle = rgba(C.truth, 0.7);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.textBaseline = "top";
+    ctx.fillStyle = C.truth;
+    ctx.font = `600 ${Math.max(9, 11 * scale)}px ${FONT.mono}`;
+    ctx.fillText(head, x + 10 * scale, y + 7 * scale);
+    ctx.fillStyle = C.white;
+    ctx.font = `500 ${fs}px ${FONT.body}`;
+    lines.forEach((l, i) => ctx.fillText(l, x + 10 * scale, y + 7 * scale + (i + 1) * (fs + 5 * scale)));
   }
   ctx.restore();
 }

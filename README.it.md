@@ -157,6 +157,32 @@ Scompatta `deception-radar-extension.zip` della release, oppure usa `connectors/
 in Chrome o Edge (*Estensioni → Modalità sviluppatore → Carica estensione non pacchettizzata*). In Meet,
 Teams, Zoom web, Webex, Jitsi o Whereby scegli un partecipante: il radar si apre nel pannello laterale.
 
+### Lettura labiale (facoltativa)
+
+Modelli di ricerca di terze parti leggono le labbra di ogni volto: **Auto-AVSR** per l'inglese (circa 19
+parole su 100 sbagliate sul loro banco di prova) e i modelli **KAIST** per italiano, spagnolo, francese e
+portoghese (circa 46–58 su 100). Le loro licenze permettono solo ricerca, studio personale e uso non
+commerciale, quindi non fanno parte di questo repository: si installano a parte, dopo averne letto i
+termini:
+
+```powershell
+python tools/install_lipreading.py --accept-terms --lang en,it,es,fr,pt
+```
+
+Poi, in **Verify & export → Read lips** (oppure `python -m radar lipread <sessione>`), quattro usi, tutti
+fuori indice:
+
+- **Labbra e voce**: cosa dicono le labbra accanto a cosa si è sentito, e una nota dove non coincidono
+  molto più del solito per quel video (doppiaggio, montaggio, un'altra persona che parla).
+- **Chi parla**: con più volti, il volto le cui labbra dicono le parole sentite; solo quello conta per la frase.
+- **Fuori microfono**: le altre persone inquadrate che muovono le labbra senza essere sentite: le loro
+  parole come sottotitolo sopra il volto.
+- **Senza audio**: dove le labbra del soggetto si muovono e non si è sentito nulla, le parole diventano
+  un'affermazione segnata *lip-read*, giudicata dal volto.
+
+La pagina **Lip reading** legge una persona su tutto il video (o un intervallo), tratto per tratto,
+accanto al video, con sottotitoli (.srt) e testo da scaricare.
+
 ### LLM (facoltativi)
 
 Senza LLM il radar funziona per intero (l'indice non ne usa mai). In **Settings → Routing** ogni

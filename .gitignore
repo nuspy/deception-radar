@@ -20,3 +20,4 @@ mobile/.flutter-plugins
 mobile/.flutter-plugins-dependencies
 *.log
 *.egg-info/
+third_party/
