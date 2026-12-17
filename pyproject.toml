@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deception-radar"
+version = "0.1.0"
+description = "Deception Radar: analisi di video e audio insieme (volto, sguardo, voce, parole) con motore Argus."
+requires-python = ">=3.10"
+# L'ambiente .venv riusa i pacchetti del Python di sistema (--system-site-packages):
+# torch, mediapipe, openai-whisper, opencv, PyAV, aiortc, FastAPI sono già lì.
+dependencies = [
+    "numpy", "scipy", "opencv-python", "av", "mediapipe", "openai-whisper", "torch",
+    "transformers", "onnxruntime", "praat-parselmouth", "silero-vad", "librosa",
+    "fastapi", "uvicorn", "websockets", "aiortc", "a2wsgi", "flask", "requests",
+    "ddgs", "lxml", "yt-dlp", "playwright", "windows-capture", "llmswitch",
+]
+
+[project.scripts]
+deception-radar = "radar.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["radar*"]
+
+[tool.setuptools.package-data]
+radar = ["assets/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
