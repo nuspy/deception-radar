@@ -7,7 +7,7 @@ export const C = {
   lineSoft: "#16304A",
   text: "#E4F0F9",
   muted: "#86A0B6",
-  dim: "#4E6A82",
+  dim: "#6F8AA2",
   cyan: "#5CD6F0",
   cyanDeep: "#2A8FB0",
   red: "#FF4D6A",

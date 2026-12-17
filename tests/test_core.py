@@ -76,6 +76,17 @@ def test_micro_expression_detection_and_mouth_masking():
     assert "lip press" not in {e["kind"] for e in found2}
 
 
+def test_eye_squint_during_smile_is_not_micro():
+    t = np.arange(0, 6, 1 / 30)
+    bs = np.zeros((len(t), 52), np.float32)
+    m = (t > 2.0) & (t < 2.25)
+    bs[m, BS["eyeSquintLeft"]] = bs[m, BS["eyeSquintRight"]] = 0.5
+    assert "eye squint" in {e["kind"] for e in ev.detect_micro(t, bs)}
+    bs[(t > 1.5) & (t < 3.0), BS["mouthSmileLeft"]] = 0.6
+    bs[(t > 1.5) & (t < 3.0), BS["mouthSmileRight"]] = 0.6
+    assert "eye squint" not in {e["kind"] for e in ev.detect_micro(t, bs)}
+
+
 def test_factcheck_confirmed_needs_independent_source():
     d = {"outcome": "confirmed", "sources": [{"title": "a", "url": "u", "alignment": "aligned"},
                                              {"title": "b", "url": "v", "alignment": "aligned"}]}

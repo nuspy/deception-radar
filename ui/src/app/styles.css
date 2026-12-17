@@ -6,7 +6,7 @@
   --line-soft: #16304A;
   --text: #E4F0F9;
   --muted: #86A0B6;
-  --dim: #4E6A82;
+  --dim: #6F8AA2;
   --cyan: #5CD6F0;
   --cyan-deep: #2A8FB0;
   --red: #FF4D6A;
@@ -97,7 +97,8 @@ h1, h2, h3 { margin: 0; }
 .btn.primary:hover { background: #7fe1f5; }
 .btn.danger { border-color: rgba(255, 77, 106, 0.5); color: var(--red); }
 .btn.ghost { background: transparent; }
-.btn.small { min-height: 40px; padding: 0 12px; font-size: 0.85rem; }
+.btn.small { min-height: 44px; padding: 0 12px; font-size: 0.85rem; }
+@media (pointer: coarse) { .btn.small { min-height: var(--tap); } }
 .btn[disabled] { opacity: 0.45; cursor: not-allowed; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .grow { flex: 1; min-width: 0; }
@@ -220,7 +221,7 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--cyan); }
 .footline { font: 600 0.7rem/1.4 var(--f-mono); letter-spacing: 0.08em; color: var(--muted); }
 
 .tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line-soft); margin-bottom: 12px; scrollbar-width: none; }
-.tabs button { all: unset; cursor: pointer; padding: 14px 14px; font: 600 0.8rem/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; }
+.tabs button { all: unset; cursor: pointer; min-height: var(--tap); box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 14px; font: 600 0.8rem/1 var(--f-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; }
 .tabs button[aria-selected="true"] { color: var(--white); border-color: var(--cyan); }
 .tabs button:focus-visible { outline: 2px solid var(--cyan); }
 
@@ -298,7 +299,7 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--cyan); }
 .settings-nav button { justify-content: flex-start; white-space: nowrap; }
 .settings-nav button[aria-current="true"] { border-color: var(--cyan); color: var(--white); }
 .route { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 14px 0; border-bottom: 1px solid var(--line-soft); }
-@media (min-width: 900px) { .route { grid-template-columns: 220px 160px 1fr 140px; align-items: center; } }
+@media (min-width: 900px) { .route { grid-template-columns: 220px 210px 1fr 200px; align-items: center; } }
 .route-name { font-weight: 600; }
 .route-help { color: var(--dim); font-size: 0.82rem; }
 .slow { color: var(--amber); font: 600 0.72rem/1 var(--f-mono); margin-left: 6px; }

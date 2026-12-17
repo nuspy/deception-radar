@@ -278,6 +278,11 @@ async def patch_claim(sid: str, cid: int, request: Request):
     s = _session(sid)
     c = tl.save_claim_fields(s, cid, fields)
     manager.broadcast(sid, {"type": "claim_fields", "id": cid, **fields})
+    pid = s.meta.get("profile")
+    if pid and ("human" in fields or "judgement" in fields):
+        # le etichette della persona sono cambiate: si ricalcola il suo profilo in background
+        from .. import profiles
+        asyncio.get_running_loop().run_in_executor(None, profiles.recompute, pid)
     return c or {"ok": True}
 
 
