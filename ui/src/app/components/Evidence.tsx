@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { Claim, HumanKey } from "../../core/types";
 import type { Timeline } from "../../core/timeline";
-import { fmtTime } from "../../core/derive";
+import { EXT_TEXT, fmtTime } from "../../core/derive";
 import { api } from "../api";
 import { LabelPill } from "./common";
 
@@ -12,10 +12,7 @@ const ROWS = [
   ["language", "Language"], ["consistency", "Consistency"],
 ];
 
-const OUTCOME_LABEL: Record<string, string> = {
-  contradicted: "Contradicted", confirmed: "Confirmed", "only aligned sources": "Only aligned sources", mixed: "Mixed",
-  "no public record": "No public record", "appears invented": "Appears invented", error: "Check failed",
-};
+const OUTCOME_LABEL = EXT_TEXT;
 
 const HUMAN: [HumanKey, string, string][] = [
   ["truthful", "Truthful", "says what they believe is true"],
@@ -112,6 +109,21 @@ export function ClaimDetail({ c, sid, onSeek, rewind, readOnly }: { c: Claim; si
           {c.llm?.contradiction_why && <div>Consistency: {String(c.llm.contradiction_why)}</div>}
         </div>
       )}
+      {(c.llm as any)?.plausibility != null && (
+        <div className="ext-box">
+          <h4>Content plausibility · {(c.llm as any).plausibility}/100 · not in index</h4>
+          <div>{String((c.llm as any).implausibility_why || "").replace(/^content plausibility \d+\/100:\s*/, "")}</div>
+          {((c.llm as any).plausibility_assumptions || []).length > 0 && (
+            <div className="muted" style={{ fontSize: "0.85rem", marginTop: 6 }}>
+              Assumptions: {((c.llm as any).plausibility_assumptions as string[]).join("; ")}</div>
+          )}
+          {(c.llm as any).plausibility_would_need && (
+            <div className="muted" style={{ fontSize: "0.85rem" }}>Would need: {(c.llm as any).plausibility_would_need}</div>
+          )}
+          <div className="muted mono" style={{ fontSize: "0.72rem", marginTop: 6 }}>
+            Reasoning only ({((c.llm as any).plausibility_basis || []).join(", ") || "technical, historical, contextual"}), no news, no web.</div>
+        </div>
+      )}
       {(c.llm as any)?.second_opinion && (
         <div className="muted" style={{ fontSize: "0.9rem" }}>
           Second opinion (vision model, agreement {Math.round(((c.llm as any).second_opinion.agree ?? 0) * 100)}%):{" "}
@@ -120,7 +132,8 @@ export function ClaimDetail({ c, sid, onSeek, rewind, readOnly }: { c: Claim; si
       )}
       {ext && (
         <div className="ext-box">
-          <h4>External record · {OUTCOME_LABEL[ext.outcome] ?? ext.outcome}</h4>
+          <h4>Other reports · {OUTCOME_LABEL[ext.outcome] ?? ext.outcome}</h4>
+          <div className="muted" style={{ fontSize: "0.8rem" }}>Reference only: other reports do not change the index, which comes only from voice and expressions.</div>
           {ext.reason && <div>{ext.reason}</div>}
           {(ext.sources ?? []).map((s, i) => (
             <div key={i} style={{ marginTop: 8 }}>

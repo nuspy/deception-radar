@@ -42,6 +42,20 @@ def test_scorer_baseline_and_labels():
     assert rows["gaze"]["level"] == "lie" and rows["voice"]["value"] in ("LIE", "STILL LIE")
 
 
+def test_words_do_not_count_in_the_index():
+    sc = Scorer(thresholds=(0.55, 0.7))
+    base = Baseline()
+    for _ in range(6):
+        base.add({"hedges": 0.0, "vague": 0.0, "pitch_st": 0.0})
+    plain = sc.score({"pitch_st": 0.0}, {"dur": 3}, base)
+    wordy = sc.score({"pitch_st": 0.0, "hedges": 0.4, "vague": 0.4, "llm_language": 1.0, "contradiction": 1.0},
+                     {"dur": 3, "hedges_list": "x", "vague_list": "y"}, base)
+    assert wordy["p"] == plain["p"] and wordy["S"] == plain["S"]
+    rows = {r["id"]: r for r in wordy["rows"]}
+    assert rows["language"]["info"] and rows["language"]["level"] == "note"
+    assert all(c["w"] == 0 for c in wordy["contribs"] if c["row"] in ("language", "consistency"))
+
+
 def test_personal_multiplier_changes_evidence():
     sc = Scorer(thresholds=(0.55, 0.7))
     base = Baseline()
@@ -98,8 +112,9 @@ def test_factcheck_confirmed_needs_independent_source():
 def test_profile_labels_prefer_human_rating():
     assert profiles.label_of({"human": {"lie": 80, "truthful": 10}})[0] == "false"
     assert profiles.label_of({"human": {"truthful": 90}, "external_check": {"outcome": "contradicted"}})[0] == "true"
-    assert profiles.label_of({"external_check": {"outcome": "contradicted"}}) == ("false", "sources")
-    assert profiles.label_of({"external_check": {"outcome": "confirmed", "sources": [{"alignment": "aligned"}]}})[0] is None
+    # le notizie non fanno da etichetta
+    assert profiles.label_of({"external_check": {"outcome": "contradicted"}}) == (None, "")
+    assert profiles.label_of({"external_check": {"outcome": "confirmed", "sources": [{"alignment": "independent"}]}})[0] is None
 
 
 def test_profile_auc():

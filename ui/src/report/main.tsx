@@ -12,16 +12,12 @@ import { useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Timeline } from "../core/timeline";
 import type { Claim, TimelineJSON } from "../core/types";
-import { fmtTime } from "../core/derive";
+import { EXT_TEXT, fmtTime } from "../core/derive";
 import { Console, type ConsoleHandle } from "../app/components/Console";
 import { ClaimDetail, Transcript } from "../app/components/Evidence";
 import { BrandMark, Disclaimer, LabelPill } from "../app/components/common";
 
-const OUT: Record<string, string> = {
-  contradicted: "Contradicted", confirmed: "Confirmed", "only aligned sources": "Only aligned sources", mixed: "Mixed",
-  "no public record": "No public record",
-  "appears invented": "Appears invented", error: "Check failed",
-};
+const OUT: Record<string, string> = EXT_TEXT;
 
 function Report({ data, video }: { data: TimelineJSON; video: string }) {
   const tl = useMemo(() => new Timeline(data), [data]);
@@ -64,7 +60,7 @@ function Report({ data, video }: { data: TimelineJSON; video: string }) {
       <main>
         <h1 className="h-page">{tl.meta.name}</h1>
         <p className="lede">{created} · {fmtTime(tl.meta.duration)} · {subj.length} claims analysed · {flagged.length} flagged
-          {checked.length ? ` · ${checked.length} verified online` : ""}</p>
+          {checked.length ? ` · other reports for ${checked.length} (reference only)` : ""}</p>
         <div className="report-warning" role="note">{tl.meta.disclaimer}</div>
         <Console tl={tl} sid={tl.meta.id} running={false} thumb={null} live={false} handleRef={handle} onTime={setT} src={video} />
         {open && open.verdict && (
@@ -85,20 +81,20 @@ function Report({ data, video }: { data: TimelineJSON; video: string }) {
         </section>
         <section style={{ marginTop: 24 }} aria-label="Summary">
           <div className="row" style={{ marginBottom: 10 }}>
-            <h2 className="eyebrow grow">Radar and sources, claim by claim</h2>
+            <h2 className="eyebrow grow">Radar index and other reports (reference only), claim by claim</h2>
             <select aria-label="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ maxWidth: 300 }}>
               <option value="all">All claims</option>
               <option value="flagged">Flagged by the radar</option>
-              <option value="checked">Verified online</option>
-              <option value="lie-confirmed">LIE, but sources confirm</option>
-              <option value="genuine-contradicted">GENUINE, but sources contradict</option>
-              <option value="fab-notrace">FABRICATED and no trace</option>
+              <option value="checked">With other reports</option>
+              <option value="lie-confirmed">Flagged, other reports agree</option>
+              <option value="genuine-contradicted">Genuine, other reports disagree</option>
+              <option value="fab-notrace">Fabricated, nothing found elsewhere</option>
             </select>
           </div>
           <div className="report-table" role="table" aria-label="Claims">
             <div className="rt-row rt-head" role="row">
               <span role="columnheader">Time</span><span role="columnheader">Claim</span>
-              <span role="columnheader">Radar</span><span role="columnheader">Sources</span>
+              <span role="columnheader">Radar</span><span role="columnheader">Other reports</span>
             </div>
             {rows.map((c) => (
               <button key={c.id} className="rt-row" role="row" onClick={() => seekTo(c)}>

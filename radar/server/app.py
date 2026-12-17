@@ -302,6 +302,19 @@ async def factcheck(sid: str, request: Request):
     return {"job": job.id}
 
 
+@app.post("/api/sessions/{sid}/plausibility")
+async def plausibility(sid: str, request: Request):
+    """Plausibilità del contenuto (LLM, niente notizie): una nota per frase, fuori dall'indice."""
+    d = await request.json() if int(request.headers.get("content-length") or 0) else {}
+    s = _session(sid)
+    if manager.get(sid):
+        raise HTTPException(409, "session is still running")
+    from ..plausibility_job import run_plausibility
+    job = jobs.start("plausibility", sid, d, lambda j: run_plausibility(s, j, scope=d.get("scope") or "all"),
+                     on_change=lambda j: manager.broadcast(sid, {"type": "job", "job": j.json()}))
+    return {"job": job.id}
+
+
 @app.post("/api/sessions/{sid}/exports")
 async def export(sid: str, request: Request):
     d = await request.json()

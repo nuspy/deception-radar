@@ -15,6 +15,8 @@ export const C = {
   amber: "#FF9F43",
   green: "#3DDC97",
   white: "#F4FAFF",
+  // azzurro elettrico chiaro: i tratti di chi dice il vero
+  truth: "#6FE6FF",
 };
 
 export const TONE: Record<string, string> = { red: C.red, amber: C.amber, green: C.green, cyan: C.cyan };
@@ -37,4 +39,4 @@ export function mix(a: string, b: string, k: number): string {
   return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
 }
 
-export const LEVEL_COLOR: Record<string, string> = { lie: C.red, warn: C.amber, ok: C.green, na: C.dim };
+export const LEVEL_COLOR: Record<string, string> = { lie: C.red, warn: C.amber, ok: C.green, na: C.dim, note: C.muted };

@@ -29,6 +29,19 @@ SYS_CONTRA = (
     '{"contradiction": 0..1, "with_claim": <id of the earlier claim or null>, "why": "one short sentence in English"}'
 )
 
+SYS_PLAUS = (
+    "You judge how plausible one spoken claim is, using ONLY reasoning from technical, scientific, engineering, "
+    "economic, historical and contextual knowledge: how things work, what is physically, technically and economically "
+    "feasible, what is historically established and not politically disputed, the claim's internal logic and its "
+    "consistency with the context of the conversation. Do NOT use, recall or rely on news reports, press coverage, "
+    "official statements, or what governments, parties, armies or media have said about the topic, and do not search "
+    "or browse the web. If a judgement would depend on news or on who said what, say so and stay near 50. State the "
+    "assumptions you make. Reply with JSON only: {\"checkable\": true | false (false for opinions, feelings, promises, "
+    "rhetoric, value judgements), \"plausibility\": 0..100, \"basis\": [\"technical\" | \"historical\" | "
+    "\"economic\" | \"contextual\" | \"logical\"], \"reasoning\": \"2-4 sentences in English\", \"assumptions\": "
+    "[\"...\"], \"would_need\": \"what would have to be true for the claim to hold\"}"
+)
+
 SYS_LIVE = (
     "You turn the fixed explanation of an automated deception radar into one plain English sentence of at most "
     "30 words, for an on-screen panel. Keep the measured numbers. Do not add facts, do not soften or strengthen "
@@ -89,6 +102,30 @@ def contradictions(an, c: dict) -> dict | None:
             "route_contradictions": route}
 
 
+def plausibility_of(claim: dict, before: list[dict], title: str, context: str) -> dict | None:
+    """Plausibilità del contenuto, solo ragionamento tecnico, storico e di contesto (niente notizie)."""
+    if not router.configured("plausibilita"):
+        return None
+    ctx_lines = "\n".join(f"- {x['text']}" for x in before[-4:])
+    prompt = (f"Video title: {title or '-'}\nWhat was said just before:\n{ctx_lines or '-'}\n\n"
+              f"Claim: \"{claim['text']}\"\n\nDo not browse or search the web. No news, only reasoning.")
+    text, route = router.complete("plausibilita", SYS_PLAUS, prompt, max_tokens=500, context=context)
+    d = router.parse_json(text)
+    if not d.get("checkable", True):
+        return {"plausibility": None, "plausibility_note": "not a checkable claim", "route_plausibility": route}
+    pl = max(0.0, min(100.0, float(d.get("plausibility", 50))))
+    why = (d.get("reasoning") or "").strip()
+    return {"implausibility": round(1 - pl / 100.0, 3), "plausibility": round(pl),
+            "implausibility_why": f"content plausibility {pl:.0f}/100: {why}" if why else f"content plausibility {pl:.0f}/100",
+            "plausibility_basis": d.get("basis") or [], "plausibility_assumptions": d.get("assumptions") or [],
+            "plausibility_would_need": d.get("would_need") or "", "route_plausibility": route}
+
+
+def plausibility(an, c: dict) -> dict | None:
+    before = [x for x in an.claims if x["id"] < c["id"]]
+    return plausibility_of(c, before, an.session.meta.get("name") or "", _ctx(an))
+
+
 def typed_judgement(an, c: dict) -> dict | None:
     if not router.describe("giudizio_tipizzato").get("systemone"):
         return None
@@ -138,7 +175,7 @@ class ClaimLLM:
             return {}
         out: dict = {}
         routes = []
-        for fn in (language, contradictions, typed_judgement):
+        for fn in (language, contradictions, plausibility, typed_judgement):
             try:
                 d = fn(an, c)
             except router.NotConfigured:
@@ -167,5 +204,5 @@ class ClaimLLM:
 
     @staticmethod
     def any_configured() -> bool:
-        return any(router.configured(f) for f in ("linguaggio", "contraddizioni", "spiegazione_live")) \
+        return any(router.configured(f) for f in ("linguaggio", "contraddizioni", "plausibilita", "spiegazione_live")) \
             or router.describe("giudizio_tipizzato").get("systemone", False)

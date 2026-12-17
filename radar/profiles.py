@@ -4,11 +4,9 @@ Livello 1 — linea di base da più video. Ogni sessione collegata a un profilo 
 segnali delle frasi della persona che nessuno ha giudicato false: la sessione nuova parte con
 la base già fatta invece che dai primi 60 secondi.
 
-Livello 2 — pesi personali, solo con etichette affidabili:
-- prima la percezione di chi rivede (cursori 0-100): menzogna/inventata ≥ 60 = frase falsa,
-  veritiera ≥ 60 = vera;
-- poi il riscontro in rete, solo quando è netto: contradicted / appears invented = falsa,
-  confirmed (con fonti indipendenti) = vera.
+Livello 2 — pesi personali, solo con le etichette di chi rivede (cursori 0-100): menzogna/inventata
+≥ 60 = frase falsa, veritiera ≥ 60 = vera, «Not a concern» = vera. Il riscontro in rete non fa da
+etichetta: le notizie non decidono (regola dell'utente, 17/12/2026).
 Per ogni segnale si confronta l'evidenza media sulle frasi false e su quelle vere; il peso si
 sposta da 1 in proporzione, ristretto verso 1 quando gli esempi sono pochi. I pesi si usano solo
 se ci sono abbastanza esempi (MIN_FALSE, MIN_TRUE) e se, lasciando fuori una sessione alla volta,
@@ -137,12 +135,7 @@ def label_of(c: dict) -> tuple[str | None, str]:
     j = c.get("judgement")
     if j == "dismiss":
         return "true", "human"
-    x = c.get("external_check") or {}
-    out = x.get("outcome")
-    if out in ("contradicted", "appears invented"):
-        return "false", "sources"
-    if out == "confirmed" and any((s.get("alignment") or "") == "independent" for s in x.get("sources") or []):
-        return "true", "sources"
+    # le notizie non fanno da etichetta (regola dell'utente, 17/12/2026): solo la percezione di chi rivede
     return None, ""
 
 
@@ -176,7 +169,7 @@ def recompute(pid: str) -> dict:
             lab, src = label_of(c)
             if lab != "false":
                 for k, v in c["features"].items():
-                    if k in ("llm_language", "contradiction"):
+                    if k in ("llm_language", "contradiction", "implausibility"):
                         continue
                     base.setdefault(k, []).append(float(v))
                 n_base += 1

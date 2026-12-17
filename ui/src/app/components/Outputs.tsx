@@ -15,8 +15,8 @@ interface Job {
 }
 
 const KIND_LABEL: Record<string, string> = {
-  factcheck: "Online verification", "export-video": "Side-by-side video", "export-html": "HTML page",
-  "export-clips": "Clips video", reanalyze: "Re-analysis",
+  factcheck: "Other reports", "export-video": "Side-by-side video", "export-html": "HTML page",
+  "export-clips": "Clips video", reanalyze: "Re-analysis", plausibility: "Content plausibility",
 };
 
 export function Outputs({ sid, done, liveJobs, onToast }: { sid: string; done: boolean; liveJobs: Record<string, Job>;
@@ -71,16 +71,24 @@ export function Outputs({ sid, done, liveJobs, onToast }: { sid: string; done: b
       {!done && <p className="muted">Outputs and online verification become available when the analysis has finished.</p>}
       <div className="card">
         <div className="eyebrow">After the analysis</div>
-        <h3 style={{ margin: "6px 0" }}>Verify claims online</h3>
-        <p className="muted" style={{ marginTop: 0 }}>Searches for public records about each claim and reports whether sources contradict, confirm or never mention it. Runs {route}.</p>
+        <h3 style={{ margin: "6px 0" }}>Find other reports</h3>
+        <p className="muted" style={{ marginTop: 0 }}>Looks for other reports about each claim and lists them as references: whether they agree, disagree or say nothing. They never change the index, which comes only from voice and expressions. Runs {route}.</p>
         <div className="row">
           <select aria-label="Claims to verify" value={scope} onChange={(e) => setScope(e.target.value)} style={{ maxWidth: 260 }}>
             <option value="flagged">Flagged claims only</option>
             <option value="all">All checkable claims</option>
           </select>
           <button className="btn primary" disabled={!done || active("factcheck")}
-            onClick={() => start(`/api/sessions/${sid}/factcheck`, { scope }, "Online verification")}>Verify claims online</button>
+            onClick={() => start(`/api/sessions/${sid}/factcheck`, { scope }, "Search for other reports")}>Find other reports</button>
         </div>
+      </div>
+      <div className="card">
+        <div className="eyebrow">Content, not counted</div>
+        <h3 style={{ margin: "6px 0" }}>Check content plausibility</h3>
+        <p className="muted" style={{ marginTop: 0 }}>An LLM reasons only on technical, historical and contextual grounds, without news or web searches,
+          and gives each claim a plausibility from 0 to 100 with its assumptions. A note beside the claim: it never changes the index.</p>
+        <button className="btn" disabled={!done || active("plausibility")}
+          onClick={() => start(`/api/sessions/${sid}/plausibility`, { scope: "all" }, "Plausibility check")}>Check content plausibility</button>
       </div>
       <div className="exp-actions">
         {([

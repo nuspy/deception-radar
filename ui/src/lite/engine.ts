@@ -391,7 +391,7 @@ export class LiteEngine {
   }
 
   private th() {
-    return this.opts.thresholds ?? this.tl.meta.thresholds ?? { attention: 0.55, lie: 0.7 };
+    return this.opts.thresholds ?? this.tl.meta.thresholds ?? { attention: 0.5, lie: 0.65 };
   }
 
   private features(a: number, b: number, text: string, words: { s: number; e: number }[], tail: number) {

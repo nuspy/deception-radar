@@ -1,7 +1,7 @@
 // Il formato del «timeline» del motore (radar/timeline.py) e degli eventi dal vivo.
 
 export type Label = "LIE" | "FABRICATED" | "UNCERTAIN" | "GENUINE";
-export type Level = "lie" | "warn" | "ok" | "na";
+export type Level = "lie" | "warn" | "ok" | "na" | "note";
 
 export interface Row {
   id: string;
@@ -9,6 +9,8 @@ export interface Row {
   value: string;
   level: Level;
   e?: number;
+  /** riga fuori dall'indice (parole, plausibilità): solo nota */
+  info?: boolean;
 }
 
 export interface Contrib {

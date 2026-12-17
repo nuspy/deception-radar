@@ -27,7 +27,7 @@ function emptyTimeline(name: string): TimelineJSON {
     claims: [], micro: [], blinks: [], pcurve: [], live: true, done: false,
     meta: { id: "lite", name, duration: 0, video: null, source: { kind: "phone-lite", value: "" }, status: "running",
       engine: { name: "Argus Lite", version: "1.0" }, disclaimer: DISCLAIMER, subject: 0, language: null,
-      thresholds: { attention: 0.55, lie: 0.7 }, rewind: 3, tail: 1.5 },
+      thresholds: { attention: 0.5, lie: 0.65 }, rewind: 3, tail: 1.5 },
   };
 }
 

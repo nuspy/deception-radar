@@ -23,6 +23,10 @@ from ..session import Session
 from .renderer import RendererPool
 
 BATCH = 24
+# come in ui/src/core/derive.ts: le altre notizie sono un rimando, non un verdetto
+EXT_TEXT = {"contradicted": "Other reports disagree", "confirmed": "Other reports agree",
+            "only aligned sources": "Reported only by aligned sources", "mixed": "Other reports partly agree",
+            "no public record": "No other reports found", "appears invented": "Not found in other reports"}
 
 
 def _ffmpeg() -> str:
@@ -133,7 +137,7 @@ def _sources_lines(claims: list[dict]) -> list[str]:
         if not x or x.get("outcome") == "error":
             continue
         m, s = divmod(int(c["start"]), 60)
-        lines.append(f"{m}:{s:02d}  {x.get('outcome', '').upper()}  “{c['text'][:90]}”")
+        lines.append(f"{m}:{s:02d}  {EXT_TEXT.get(x.get('outcome', ''), x.get('outcome', ''))}  “{c['text'][:90]}”")
         for src in (x.get("sources") or [])[:3]:
             lines.append(f"      {src.get('publisher') or ''} {src.get('date') or ''}  {src.get('url') or ''}")
     if lines:
@@ -195,7 +199,8 @@ def export_video(s: Session, timeline: dict, job, params: dict, clips: bool = Fa
                     ext = (c.get("external_check") or {})
                     ext_line = None
                     if ext and ext.get("outcome") not in (None, "error"):
-                        ext_line = f"Sources: {ext.get('outcome')}" + (f" — {ext.get('summary')}" if ext.get("summary") else "")
+                        n = len(ext.get("sources") or [])
+                        ext_line = f"See also: {EXT_TEXT.get(ext.get('outcome'), ext.get('outcome'))} · {n} sources (reference only)"
                     card = await pool.card(f"CLIP {k + 1} OF {len(flagged)}  ·  {m}:{sec:02d}", c["text"],
                                            (c.get("explanation") or "")[:160], ext_line, v["label"], v["p"])
                     cp = tmp / f"card{k:03d}.mp4"
@@ -214,7 +219,7 @@ def export_video(s: Session, timeline: dict, job, params: dict, clips: bool = Fa
                     w.close()
                     parts += [cp, clp]
             if src_lines:
-                img = await pool.text_card("SOURCES · ONLINE VERIFICATION", src_lines)
+                img = await pool.text_card("OTHER REPORTS · REFERENCE ONLY, NOT USED FOR THE INDEX", src_lines)
                 sp = tmp / "sources.mp4"
                 w = _Writer(sp, W, H, fps, silent=True)
                 for _ in range(int(fps * max(4, min(12, len(src_lines) * 0.6)))):
