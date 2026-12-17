@@ -38,6 +38,54 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+/** Un video nuovo, solo per la lettura labiale: nessuna analisi della voce, nessun indice. */
+function NewLipVideo({ lang, onStarted, onError }: { lang: string; onStarted: (id: string, job: string) => void;
+  onError: (m: string) => void }) {
+  const [link, setLink] = useState("");
+  const [prog, setProg] = useState<number | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const start = async (body: Record<string, unknown>) => {
+    try {
+      const r = await api.post("/api/lips", { ...body, ...(lang ? { lang } : {}) });
+      setProg(null);
+      setLink("");
+      onStarted(r.id, r.job);
+    } catch (e: any) {
+      setProg(null);
+      onError(e.message);
+    }
+  };
+  const upload = async (f: File) => {
+    try {
+      setProg(0);
+      const up = await api.upload(f, setProg);
+      await start({ kind: "file", path: up.path, name: up.name });
+    } catch (e: any) {
+      setProg(null);
+      onError(e.message);
+    }
+  };
+  return (
+    <div className="card lips-new">
+      <div className="eyebrow">Lip reading only</div>
+      <h2 style={{ margin: "6px 0" }}>Read the lips in a new video</h2>
+      <p className="muted" style={{ marginTop: 0 }}>Only the faces are tracked and the lips read: no voice analysis, no deception index.
+        The person on screen the longest is read first; choose the others below.</p>
+      <div className="lips-new-row">
+        <button className="btn" disabled={prog != null} onClick={() => file.current?.click()}>
+          {prog == null ? "Choose a video" : `Uploading ${Math.round(prog * 100)}%`}</button>
+        <input ref={file} type="file" accept="video/*" hidden aria-label="Video for lip reading"
+          onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+        <form className="lips-new-link" onSubmit={(e) => { e.preventDefault(); if (link.trim()) start({ kind: "url", url: link.trim() }); }}>
+          <input type="url" inputMode="url" aria-label="Video link for lip reading" placeholder="https://… (YouTube, Facebook, Instagram…)"
+            value={link} onChange={(e) => setLink(e.target.value)} />
+          <button className="btn primary" disabled={!link.trim()}>Read lips from link</button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 export function LipReading({ sid }: { sid?: string }) {
   const toast = useToast();
   const models = useLipModels();
@@ -49,23 +97,35 @@ export function LipReading({ sid }: { sid?: string }) {
   const [lang, setLang] = useState("");
   const [job, setJob] = useState<{ id: string; progress: number; message: string } | null>(null);
   const [res, setRes] = useState<Result | null>(null);
+  // sessione di sola lettura labiale (senza il rilevatore di menzogne): niente audio trascritto
+  const [lipsOnly, setLipsOnly] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
 
-  useEffect(() => {
-    api.get("/api/sessions").then((r: SessionRow[]) => setSessions(r.filter((s) => !s.running && s.status === "done")))
-      .catch(() => undefined);
-  }, []);
+  const loadSessions = () => api.get("/api/sessions")
+    .then((r: SessionRow[]) => setSessions(r.filter((s) => s.status === "done" || s.id === sid))).catch(() => undefined);
+  const loadMeta = () => {
+    if (!sid) return;
+    api.get(`/api/sessions/${sid}`).then((m) => {
+      const p: Record<string, number> = m.persons || {};
+      setPersons(p);
+      setLipsOnly(String(m.source?.kind || "").startsWith("lips"));
+      const top = Object.entries(p).sort((a, b) => b[1] - a[1])[0];
+      if (top) setPerson((cur) => cur ?? Number(m.subject ?? top[0]));
+    }).catch((e) => toast.show(e.message, true));
+  };
+  useEffect(() => { loadSessions(); }, [sid]);
   useEffect(() => {
     setPersons({});
     setPerson(null);
     setRes(null);
     if (!sid) return;
-    api.get(`/api/sessions/${sid}`).then((m) => {
-      const p: Record<string, number> = m.persons || {};
-      setPersons(p);
-      const top = Object.entries(p).sort((a, b) => b[1] - a[1])[0];
-      if (top) setPerson(Number(m.subject ?? top[0]));
-    }).catch((e) => toast.show(e.message, true));
+    loadMeta();
+    // un lavoro già in corso su questa sessione (aperta da un'altra pagina o dal telefono)
+    api.get(`/api/sessions/${sid}/jobs`).then((all) => {
+      const j = [...all].reverse().find((x: any) => ["lips", "lipread-person"].includes(x.kind)
+        && (x.state === "running" || x.state === "queued"));
+      if (j) setJob({ id: j.id, progress: j.progress, message: j.message });
+    }).catch(() => undefined);
   }, [sid]);
   useEffect(() => {
     if (!sid || person == null) return;
@@ -82,7 +142,13 @@ export function LipReading({ sid }: { sid?: string }) {
         if (!j) return;
         if (j.state === "done") {
           setJob(null);
-          setRes(await api.get(`/api/sessions/${sid}/lipread/${person}`));
+          loadMeta();
+          loadSessions();
+          const p = person ?? (j.result?.person as number | undefined);
+          if (p != null) {
+            setPerson(p);
+            setRes(await api.get(`/api/sessions/${sid}/lipread/${p}`));
+          }
         } else if (j.state === "error" || j.state === "canceled") {
           setJob(null);
           toast.show(j.error || j.state, true);
@@ -117,14 +183,20 @@ export function LipReading({ sid }: { sid?: string }) {
       <p className="lede">What a person's lips say, with or without sound. A second witness: the models get about 1 word in 5
         wrong in English and 1 in 2 in other languages, and nothing here enters the deception index.</p>
       {none && <p className="error">No lip reading model installed: run <code>python tools/install_lipreading.py</code>.</p>}
+      {!none && <NewLipVideo lang={lang} onStarted={(id, jobId) => {
+        go(`lips/${id}`);
+        setJob({ id: jobId, progress: 0, message: "starting" });
+      }} onError={(m) => toast.show(m, true)} />}
       <div className="card lips-setup">
         <div className="field">
           <label htmlFor="lsess">Video</label>
           <select id="lsess" value={sid || ""} onChange={(e) => go(e.target.value ? `lips/${e.target.value}` : "lips")}>
-            <option value="">Choose an analysed video…</option>
+            <option value="">Choose a video already read or analysed…</option>
             {sessions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-          <span className="help">A new video? Analyse it first from <a href="#/">New analysis</a>: the faces found there are the ones you can read.</span>
+          {job && !Object.keys(persons).length && (
+            <span className="help">{job.message || "working"} · {Math.round(job.progress * 100)}%</span>
+          )}
         </div>
         {sid && Object.keys(persons).length > 0 && (
           <div className="field">
@@ -184,7 +256,7 @@ export function LipReading({ sid }: { sid?: string }) {
                     <span className="lips-text">{x.text}</span>
                     {x.heard ? (
                       <span className="muted lips-heard">Heard: {x.heard}{x.match != null ? ` · ${Math.round(x.match * 100)}% alike` : ""}</span>
-                    ) : <span className="pill">no sound heard</span>}
+                    ) : !lipsOnly && <span className="pill">no sound heard</span>}
                   </button>
                 </li>
               ))}

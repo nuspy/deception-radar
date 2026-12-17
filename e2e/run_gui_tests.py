@@ -615,7 +615,7 @@ def t_lipread_page(run: Run, page, mob):
     page.wait_for_selector(".lips-person")
     page.locator(".lips-person").first.click()
     t0 = time.time()
-    page.get_by_role("button", name="Read lips").click()
+    page.get_by_role("button", name="Read lips", exact=True).click()
     call = run.find_call(t0, "POST", f"/api/sessions/{sid}/lipread-person")
     check("person" in call["body"], f"corpo: {call['body']}")
     run.wait_job(sid, "lipread-person", t0, 1800)
@@ -627,6 +627,49 @@ def t_lipread_page(run: Run, page, mob):
     mob.goto(BASE + f"/#/lips/{sid}")
     mob.wait_for_selector(".lips-person")
     return {"images": [img, run.shot(mob, "T25_lips_page_phone", True)], "details": f"{n} stretches read"}
+
+
+@test("T26", "Lip reading only, new video (PC)", "On “Lip reading” pressed “Choose a video” and picked testdata/clip60.mp4: no deception analysis.",
+      "Progress, then the person on screen the longest with a transcript from the lips; no verdicts anywhere.", slow=True)
+def t_lips_only(run: Run, page, mob):
+    if not requests.get(f"{BASE}/api/lipreading", timeout=10).json()["installed"]:
+        return {"details": "no lip reading model installed: skipped"}
+    page.goto(BASE + "/#/lips")
+    t0 = time.time()
+    page.get_by_label("Video for lip reading", exact=True).set_input_files(str(TESTDATA / "clip60.mp4"))
+    run.find_call(t0, "PUT", "/api/upload", 60)
+    cr = run.find_call(t0, "POST", "/api/lips", 60)
+    check(cr["body"]["kind"] == "file" and cr["body"]["path"].endswith("clip60.mp4"), f"corpo: {cr['body']}")
+    page.wait_for_url("**/#/lips/*", timeout=60000)
+    sid = page.url.split("#/lips/")[1]
+    run.wait_job(sid, "lips", t0, 1800)
+    meta = requests.get(f"{BASE}/api/sessions/{sid}", timeout=10).json()
+    check(meta["source"]["kind"] == "lips-file", f"tipo: {meta['source']}")
+    check(not (requests.get(f"{BASE}/api/sessions/{sid}/timeline", timeout=60).json().get("claims")),
+          "una sessione di sola lettura labiale non deve avere frasi giudicate")
+    page.locator(".lips-seg").first.wait_for(timeout=60000)
+    run.state["lips_sid"] = sid
+    return {"images": [run.shot(page, "T26_lips_only", True)],
+            "details": f"session {sid}: {page.locator('.lips-seg').count()} stretches"}
+
+
+@test("T27", "Lip reading tab on the phone", "On the phone page opened the “Lip reading” tab and chose testdata/clip60.mp4 with “Choose a video”.",
+      "The phone uploads the video, the PC reads the lips, and the phone opens the Lip reading page.", slow=True)
+def t_lips_phone(run: Run, page, mob):
+    if not requests.get(f"{BASE}/api/lipreading", timeout=10).json()["installed"]:
+        return {"details": "no lip reading model installed: skipped"}
+    mob.goto(BASE + "/m/mobile.html")
+    mob.get_by_role("tab", name="Lip reading").click()
+    img = run.shot(mob, "T27_phone_lips_tab", True)
+    t0 = time.time()
+    mob.get_by_label("Video for lip reading", exact=True).set_input_files(str(TESTDATA / "clip60.mp4"))
+    cr = run.find_call(t0, "POST", "/api/lips", 120)
+    check(cr["body"]["kind"] == "file", f"corpo: {cr['body']}")
+    mob.wait_for_url("**/#/lips/*", timeout=60000)
+    sid = mob.url.split("#/lips/")[1]
+    run.wait_job(sid, "lips", t0, 1800)
+    mob.locator(".lips-seg").first.wait_for(timeout=90000)
+    return {"images": [img, run.shot(mob, "T27_phone_lips_result", True)], "details": f"session {sid}"}
 
 
 @test("T21", "Speaking context chosen by hand", "In the evidence index opened the first claim and set “Speaking context” to “Reading a text”.",

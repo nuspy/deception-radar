@@ -47,6 +47,23 @@
                 <data android:mimeType="video/*"/>
             </intent-filter>
         </activity>
+        <!-- seconda voce del menu Condividi: solo lettura labiale, senza rilevatore di menzogne -->
+        <activity-alias
+            android:name=".LipReadingShare"
+            android:targetActivity=".MainActivity"
+            android:label="Lip reading"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="video/*"/>
+            </intent-filter>
+        </activity-alias>
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

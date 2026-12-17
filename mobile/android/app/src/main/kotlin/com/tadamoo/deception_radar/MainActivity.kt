@@ -57,11 +57,13 @@ class MainActivity : FlutterActivity() {
     private fun handleShare(i: Intent?) {
         if (i?.action != Intent.ACTION_SEND) return
         val type = i.type ?: return
+        // dalla voce «Lip reading» del menu Condividi: solo lettura labiale
+        val mode = if (i.component?.className?.endsWith("LipReadingShare") == true) "lips" else "radar"
         if (type.startsWith("text/")) {
             val text = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
             // le app mettono spesso un testo prima del link («Guarda questo reel: https://…»)
             val url = Regex("https?://\\S+").find(text)?.value ?: return
-            deliver(mapOf("kind" to "url", "value" to url))
+            deliver(mapOf("kind" to "url", "value" to url, "mode" to mode))
             return
         }
         val uri: Uri = (if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -75,7 +77,7 @@ class MainActivity : FlutterActivity() {
                 dir.listFiles()?.forEach { it.delete() }
                 val out = File(dir, name.replace(Regex("[^\\w.\\- ]"), "_"))
                 contentResolver.openInputStream(uri)?.use { inp -> out.outputStream().use { inp.copyTo(it, 1 shl 16) } }
-                runOnUiThread { deliver(mapOf("kind" to "file", "value" to out.absolutePath, "name" to out.name)) }
+                runOnUiThread { deliver(mapOf("kind" to "file", "value" to out.absolutePath, "name" to out.name, "mode" to mode)) }
             } catch (e: Exception) {
                 runOnUiThread { deliver(mapOf("kind" to "error", "value" to (e.message ?: "the video could not be read"))) }
             }

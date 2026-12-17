@@ -341,3 +341,7 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--cyan); }
 .lip-box .lip-line { display: grid; grid-template-columns: 64px 1fr; gap: 8px; font-size: 0.92rem; margin: 2px 0; }
 .tag-lip { background: rgba(111, 230, 255, 0.14); color: var(--cyan); }
 .tag-mismatch { background: rgba(255, 159, 67, 0.16); color: var(--amber); }
+.lips-new { margin-bottom: 16px; }
+.lips-new-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.lips-new-link { display: flex; flex: 1 1 320px; gap: 8px; flex-wrap: wrap; }
+.lips-new-link input { flex: 1 1 220px; min-height: 48px; }

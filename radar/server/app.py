@@ -355,6 +355,31 @@ async def lipreading(sid: str, request: Request):
     return {"job": job.id}
 
 
+@app.post("/api/lips")
+async def lips_only(request: Request):
+    """Lettura labiale da sola, senza il rilevatore di menzogne: un file caricato o un link."""
+    d = await request.json()
+    from ..lipread import installed
+    if not installed():
+        raise HTTPException(400, "no lip reading model installed: run tools/install_lipreading.py")
+    from ..lipread import standalone
+    kind = d.get("kind")
+    if kind == "file":
+        p = Path(d.get("path") or "")
+        if not p.is_file():
+            raise HTTPException(400, "file not found")
+        s = standalone.start("file", str(p), d.get("name"))
+    elif kind == "url":
+        u = (d.get("url") or "").strip()
+        if not u.startswith(("http://", "https://")):
+            raise HTTPException(400, "invalid link")
+        s = standalone.start("url", u, d.get("name"))
+    else:
+        raise HTTPException(400, "kind must be file or url")
+    job = jobs.start("lips", s.id, d, lambda j: standalone.run(s, j, lang=d.get("lang")), on_change=_on_job(s.id))
+    return {"id": s.id, "job": job.id}
+
+
 @app.post("/api/sessions/{sid}/lipread-person")
 async def lipread_person(sid: str, request: Request):
     """Pagina «Lip reading»: le labbra di una persona, tratto per tratto."""

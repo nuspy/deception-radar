@@ -2,8 +2,8 @@
 
 ## In corso adesso
 
-- Analisi di https://m.youtube.com/watch?v=taWQHaQlt4k e pagina
-  tadamoo.com/deception-radar/climbing-the-mirror.html.
+- Niente. APK 1.1.0 da mandare al telefono quando torna in linea su Tailscale (intanto è nella release
+  v1.1.0 su GitHub).
 
 ## In coda (senza GPU)
 
@@ -21,6 +21,13 @@
 - Nessuna.
 
 ## Fatti
+
+- 17/12/2026 — Pubblicata tadamoo.com/deception-radar/climbing-the-mirror.html (discorso di von der
+  Leyen, 13 min 30 s, senza LLM, con lettura labiale): 146 frasi, 39 LIE, 2 FABRICATED, 8 incerte.
+- 17/12/2026 — Lettura labiale da sola, senza rilevatore di menzogne (richiesta dell'utente): nella
+  pagina «Lip reading» un video o un link nuovo; sul telefono la scheda «Lip reading» (fotocamera,
+  galleria, link) e la voce «Lip reading» nel menu Condividi. La lettura la fa il PC. APK 1.1.0.
+  Prove T26 e T27; giro senza LLM 25 su 25. Release v1.1.0 su GitHub.
 
 - 17/12/2026 — Lettura labiale, fuori indice: labbra e voce a confronto (nota dove non coincidono molto
   più del solito), chi parla tra più volti, chi parla fuori microfono (sottotitolo sopra il volto),

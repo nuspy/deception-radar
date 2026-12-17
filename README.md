@@ -179,6 +179,12 @@ outside the index:
 The **Lip reading** page reads one person over the whole video (or a range), stretch by stretch,
 beside the video, with subtitles (.srt) and text to download.
 
+**Lip reading on its own**, without the deception radar: on the **Lip reading** page choose a video or
+paste a link. Only the faces are tracked, the language is recognised from the audio, and the lips of
+the person on screen the longest are read; choose the others afterwards. No voice analysis, no
+verdicts. On the phone, the **Lip reading** tab records with the camera, takes a video from the gallery
+or a link, and the PC reads it; from any app, share a video or a post to **Lip reading**.
+
 ### LLMs (optional)
 
 Without an LLM the radar works fully (the index never uses one). In **Settings → Routing** each
