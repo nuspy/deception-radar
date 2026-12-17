@@ -80,6 +80,9 @@ def ensure_running(reason: str = "") -> dict:
         if up(c["url"]):
             _arm_idle()
             return {"ok": True, "message": "Firecrawl already answering", "started": False}
+        if not c.get("start") and not c.get("compose_file"):
+            return {"ok": False, "message": "Firecrawl is not answering and no start command or compose file is set "
+                                            "(Settings → Other reports)", "started": False}
         if not c.get("start") and not docker_running():
             exe = c.get("docker_desktop")
             if not exe:

@@ -1,0 +1,64 @@
+Third-party components used by Deception Radar
+==============================================
+
+Deception Radar does not include the source code of these components in this
+repository: they are installed by the package managers (pip, npm, Flutter, NuGet)
+or downloaded by tools/download_models.py, each under its own license. The list
+names the license of each component as published by its authors; the authors'
+texts prevail.
+
+Models (downloaded, not in the repository)
+------------------------------------------
+- MediaPipe Face Landmarker and Hand Landmarker models (Google) ........ Apache-2.0
+- SFace face recognition model, OpenCV Zoo ................................ Apache-2.0
+- Whisper large-v3 and small (OpenAI) ..................................... MIT
+- WavLM base-plus-sv (Microsoft), via Hugging Face ......... see the model card
+  https://huggingface.co/microsoft/wavlm-base-plus-sv
+- Silero VAD (bundled in the silero-vad package) .......................... MIT
+
+Python packages
+---------------
+- mediapipe ................................................................ Apache-2.0
+- opencv-python ............................................................ Apache-2.0
+- openai-whisper ........................................................... MIT
+- torch (PyTorch) .......................................................... BSD-3-Clause
+- transformers ............................................................. Apache-2.0
+- onnxruntime .............................................................. MIT
+- praat-parselmouth (includes Praat) ....................................... GPL-3.0
+- silero-vad ............................................................... MIT
+- numpy, scipy, lxml, flask, websockets .................................... BSD
+- librosa .................................................................. ISC
+- soundfile ................................................................ BSD-3-Clause
+- av (PyAV) ................................................................ BSD-3-Clause
+- aiortc ................................................................... BSD-3-Clause
+- fastapi .................................................................. MIT
+- uvicorn .................................................................. BSD-3-Clause
+- a2wsgi, requests, playwright ............................................. Apache-2.0
+- yt-dlp ................................................................... Unlicense
+- ddgs ..................................................................... MIT
+- windows-capture .......................................................... MIT
+- llmswitch (same author, https://github.com/nuspy/llmswitch) ....... see its repository
+
+External programs
+-----------------
+- FFmpeg ........................................................ LGPL-2.1+ / GPL-2.0+
+- Node.js (used by yt-dlp for some sites) .................................. MIT
+- Microsoft Edge (renders the exported videos through Playwright) ..... Microsoft terms
+
+Web interface (npm)
+-------------------
+- react, react-dom ......................................................... MIT
+- vite, @vitejs/plugin-react, typescript ............................. MIT / Apache-2.0
+- @mediapipe/tasks-vision .................................................. Apache-2.0
+- qrcode-generator ......................................................... MIT
+- Archivo, IBM Plex Sans, IBM Plex Mono fonts (via @fontsource) ............ OFL-1.1
+
+Phone app (Flutter)
+-------------------
+- Flutter, webview_flutter ................................................. BSD-3-Clause
+- mobile_scanner ........................................................... BSD-3-Clause
+- speech_to_text ........................................................... BSD-3-Clause
+
+Windows app-audio capture (connectors/audiocap)
+-----------------------------------------------
+- NAudio.Wasapi ............................................................ MIT

@@ -1,160 +1,205 @@
-# Deception Radar · motore Argus
+# Deception Radar · Argus engine
 
-Analisi di video e audio insieme: punti del volto, sguardo, ammiccamento, espressioni e
-micro-espressioni, testa e mani, voce, ritmo e parole. Ogni segnale si misura rispetto alla
-**linea di base della persona**; le frasi che se ne scostano si segnalano con il motivo.
+**Video and voice, analysed together.** Deception Radar watches a person speaking — face mesh,
+gaze, blinks, expressions and micro-expressions, head and hands, voice pitch and quality, speech
+rhythm — and measures every signal against **that person's own baseline**. Claims that depart from
+it are flagged, each with its reasons, on a console that shows the analysis live.
+
+[Italiano](README.it.md)
 
 > **This analysis must not be considered evidence.** It is only a generic indication of points of
 > attention highlighted by an automated system, meant solely as suggestions of what to look at during
 > a human review. Individual communication traits are subjective and not universal: they cannot be the
 > same for everyone, and this system must be considered unreliable.
 
-La scritta è sempre visibile: nella GUI, nella pagina HTML, in ogni fotogramma dei video esportati.
+The notice is always on screen: in the app, in the HTML page and in every frame of the exported videos.
 
-## Avvio
+![The home page: video file, online video, webcam, app window, phone, meetings](docs/images/home.png)
+
+## What it does
+
+- **Sources**: a video file, a link (YouTube, Facebook posts and reels, Instagram, TikTok, X…),
+  the PC webcam live, **any app window with only that app's sound** (Teams, Zoom, WhatsApp, Viber,
+  Meet in a browser…), a phone (Android app: camera for the PC, on-device analysis, or share a link or
+  a video to the PC), a browser extension for web meetings, Zoom Realtime Media Streams and meeting bots.
+- **Console**: the video with the face mesh and corner brackets; a status card (`ARGUS IS ANALYSING…`,
+  `ATTENTION RAISED`, `VERDICT LOCKED · LIE 87%`); the claim; the signal rows; a radar circle with the
+  face mesh that turns red as traits approach a lie and electric blue on truthful traits; the voice
+  wave with the index over time.
+- **Outputs** (from a finished session): a side-by-side video; a self-contained HTML page with the
+  video and the transcript, flagged sentences in red, a click replays a few seconds before and opens
+  the detailed explanation; a clips video with one card and clip per flagged claim.
+- **People**: profiles that collect a person's videos, their baseline across videos and, once you
+  have rated enough claims, personal signal weights.
+
+## How Argus works
+
+| Part | What |
+|---|---|
+| Face | MediaPipe Face Landmarker (478 points, 52 blendshapes, pose); people recognised across shots with SFace; shot cuts close face tracks |
+| Face signals | gaze averted or fixed, blinks (rate, suppression, rebound), micro-expressions under 0.5 s, pressed lips, brows, asymmetry, smile without the eyes, rigid head, nods against yes/no, hand to face, pulse from skin colour (experimental) |
+| Voice | Silero VAD, pitch and intensity, jitter, shimmer, HNR (Praat), speakers with WavLM; the subject is the voice that moves the subject's lips |
+| Words | Whisper with word timings: speech rhythm (pauses, hesitations, rate, answer latency) and claim boundaries |
+| Fusion | transparent weighted score (`radar/assets/signals.json`), logistic curve → index; control profile → **LIE**, improvisation profile → **FABRICATED** |
+
+Rules of the analysis:
+
+- **The index comes only from voice and expressions.** Word analysis, contradictions and content
+  plausibility are grey notes marked *not in index*. Reports found online are a neutral reference
+  ("See also: other reports disagree · 3 sources"), never a verdict.
+- **Whole claims**: fragments Whisper splits mid-sentence ("… from dishwashers. To fix the military
+  hardware, because …") are joined into one claim.
+- **Who is speaking**: the face counts only when the speaker is in view and, with several faces,
+  clearly the one moving the lips; otherwise the claim is judged on the voice (*VOICE ONLY*). Other
+  people in view get a visible-emotion label (doubt, disbelief, anger, joy…), never in the index.
+- **Speaking context** for every claim — reading a text, prepared speech, rally, attack, answer,
+  unexpected question, conversation — with its own baseline, row weights and sensitivity
+  (`contexts` in `signals.json`). Read or rehearsed delivery flattens the scale towards the centre,
+  so it is widened around the person's usual score. The context can be set by hand on each claim.
+- **Leaks**: the index also runs over 3-second windows compared with windows of the same person; a
+  peak that lasts at least two windows becomes the claim's verdict ("Leak at 0:51–0:54").
+- **Baseline**: for files, the whole video of the person, per context, built before any claim is judged;
+  live, it grows claim by claim.
+
+## Requirements
+
+- **Windows 10 or 11** (window and app-audio capture are Windows-only; file, link and webcam analysis
+  use cross-platform libraries but are tested on Windows only).
+- **NVIDIA GPU** recommended (Whisper large-v3 runs on the GPU; on CPU it is slow).
+- **Python 3.10–3.12** (developed on 3.10), **Node.js 20+**, **FFmpeg** on the PATH, **Git**.
+- **Microsoft Edge** (the exported videos are rendered through it).
+- Optional: **.NET 8** (app-audio capture; a built copy is in the release), **Flutter** (to build the
+  phone app; the APK is in the release).
+
+## Install
 
 ```powershell
-.\.venv\Scripts\python.exe -m radar serve --open        # http://127.0.0.1:7340
+git clone https://github.com/nuspy/deception-radar
+cd deception-radar
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# 1. PyTorch for your GPU first (see https://pytorch.org/get-started/locally/), for example:
+pip install torch --index-url https://download.pytorch.org/whl/cu128
+
+# 2. Deception Radar and its dependencies
+pip install -e .
+pip install --no-deps silero-vad
+
+# 3. Models: face, hands, face identity, Whisper large-v3 and small (about 3.5 GB in all)
+python tools/download_models.py
+
+# 4. The web interface, the HTML page renderer and the phone page
+cd ui
+npm ci
+npm run build
+npx vite build --config vite.mobile.config.ts
+cd ..
 ```
 
-Prima volta (già fatto su questo PC):
+App-audio capture (to analyse a Teams, Zoom or WhatsApp window with its own sound): unzip
+`audiocap-win-x64.zip` from the [latest release](https://github.com/nuspy/deception-radar/releases/latest)
+into `connectors/audiocap/bin/` (needs the .NET 8 runtime), or build it:
 
 ```powershell
-uv venv .venv --python <python 3.10> --system-site-packages     # riusa torch, mediapipe, whisper, opencv…
-uv pip install --python .venv\Scripts\python.exe -e C:\Projects\llmswitch praat-parselmouth a2wsgi ddgs windows-capture "yt-dlp[default]"
-uv pip install --python .venv\Scripts\python.exe --no-deps silero-vad
-cd ui; npm install; npm run build; npx vite build --config vite.mobile.config.ts
 dotnet publish connectors\audiocap -c Release -o connectors\audiocap\bin
 ```
 
-Modelli: Whisper si riusa da `~/.cache/whisper` (nessun download). In `models/` stanno i modelli
-piccoli di MediaPipe (volto, mani) e SFace (identità del volto, OpenCV, Apache 2.0); WavLM per le
-voci sta nella cache di Hugging Face.
+## Use
 
-Riga di comando: `python -m radar analyze <file o link>`, `python -m radar export <sessione> video|html|clips`,
-`python -m radar factcheck <sessione> [--all] [--claims 3,7]`.
-
-## Come lavora Argus
-
-| Parte | Cosa |
-|---|---|
-| Volto | MediaPipe Face Landmarker (478 punti, 52 coefficienti, posa); persone riconosciute tra un'inquadratura e l'altra con SFace; il soggetto è chi sta più in scena, o chi scegli |
-| Segnali del volto | sguardo distolto o fisso, ammiccamenti (frequenza, soppressione, rimbalzo dopo la frase), micro-espressioni sotto 0,5 s, labbra serrate, sopracciglia, asimmetria, sorriso senza occhi, rigidità della testa, cenni in contrasto con sì/no, mano al volto, battito dal colore della pelle (sperimentale) |
-| Voce | Silero VAD, altezza e intensità, jitter, shimmer, armonicità (Praat), parlanti con WavLM; il soggetto è la voce che muove le labbra del soggetto |
-| Parole | Whisper large-v3 con i tempi delle parole; servono al ritmo (pause, esitazioni, velocità, tempo di risposta) e a dividere le frasi |
-| Fusione | punteggio trasparente a pesi (`radar/assets/signals.json`), curva logistica → indice; profilo di controllo → **LIE**, profilo d'improvvisazione → **FABRICATED** |
-
-**L'indice viene solo da voce ed espressioni** (regola decisa il 17/12/2026). Le analisi delle parole
-(attenuazioni, vaghezza, contraddizioni, giudizio di un LLM sul linguaggio) e la plausibilità del
-contenuto si vedono come note grigie «not in index»: non spostano l'indice. Le altre notizie trovate in
-rete sono solo un rimando («See also: other reports disagree · 3 sources»), mai un verdetto.
-
-Ogni verdetto porta la spiegazione (i tre segnali più pesanti con valore misurato e valore di base),
-le zone del volto coinvolte e l'andamento dell'indice durante la frase. La rete del volto diventa rossa
-man mano che i tratti si avvicinano alla menzogna e azzurro elettrico sui tratti di chi dice il vero.
-Soglie predefinite: 0,50 per «ATTENTION RAISED», 0,65 per il verdetto (Impostazioni).
-
-Altre regole dell'analisi:
-- **Affermazioni intere**: i frammenti che Whisper divide a metà frase («… dai frigoriferi. Per
-  riparare l'hardware militare, perché …») si riuniscono in un'affermazione sola.
-- **Chi parla**: il volto conta solo se chi parla è inquadrato e, con più volti, se è chiaramente lui
-  a muovere le labbra; altrimenti la frase si giudica dalla voce («VOICE ONLY»). Gli altri volti hanno
-  un'etichetta con l'emozione visibile (dubbio, incredulità, rabbia, gioia…), fuori indice. Gli stacchi
-  d'inquadratura chiudono le tracce dei volti.
-- **Contesto** (`contexts` in `radar/assets/signals.json`): testo letto, discorso preparato, comizio,
-  attacco, risposta, domanda inattesa, conversazione. La frase si confronta con la base della persona
-  nello stesso contesto; ogni contesto ha pesi per riga e una sensibilità (`gain`). La recitazione
-  appiattisce la scala al centro da entrambi i lati: la scala si allarga attorno al punteggio tipico
-  della persona in quel contesto, così le fughe salgono e i tratti sinceri scendono. Il contesto si
-  può scegliere a mano nella scheda della frase.
-- **Fughe**: l'indice scorre su finestre di 3 s, confrontate con finestre della stessa persona; un
-  picco che dura almeno due finestre diventa il verdetto della frase («Leak at 0:51–0:54»).
-- **Linea di base**: a posteriori si costruisce tutta prima di giudicare la prima frase.
-
-## Sorgenti
-
-- **File** (trascina nella GUI) e **video online** (YouTube, Facebook con link diretto a post e reel,
-  Instagram, X, TikTok… con yt-dlp). Per i siti che chiedono l'accesso (Instagram, post privati di
-  Facebook): Impostazioni → Video links → il browser in cui sei connesso (Firefox va meglio; Edge e
-  Chrome vanno chiusi mentre Argus legge la sessione).
-- **Webcam** del PC dal vivo (WebRTC dal browser al motore).
-- **Finestra di un'app** con **il suo solo audio**: Teams, Zoom, WhatsApp, Viber, Telegram, Skype,
-  Signal, Meet nel browser (Windows Graphics Capture + `connectors/audiocap`, cattura per processo).
-- **Telefono**: app `mobile/` (Android; il codice iOS c'è ma va compilato su un Mac). Telecamera per
-  Argus sul PC, oppure **Argus Lite** che analizza sul telefono. Si abbina col codice QR della GUI.
-  Dal telefono si manda al PC anche un video della galleria o un link (scheda «A video or a link,
-  analysed on the PC»), e l'app compare nel menu **Condividi** di Android: si condivide un reel o un
-  post da Facebook, Instagram, YouTube, TikTok, oppure un video da galleria o WhatsApp, e si apre
-  l'analisi del PC.
-- **Estensione** Chrome/Edge (`connectors/extension`, «Carica estensione non pacchettizzata»):
-  un partecipante di Meet, Teams, Zoom web, Webex, Jitsi, Whereby; radar nel pannello laterale.
-- **Zoom Realtime Media Streams** (flussi per partecipante, serve un'app Zoom approvata) e **bot
-  Attendee** per Meet, Teams, Zoom: Impostazioni → Connectors.
-
-## Uscite (da una sessione chiusa)
-
-1. **Video affiancato**: originale con la rete del volto a sinistra, analisi a destra, avviso in fondo.
-2. **Pagina HTML** autosufficiente (anche da telefono): video, trascrizione con le frasi in rosso;
-   un clic porta il video a pochi secondi prima e apre la spiegazione dettagliata.
-3. **Video degli spezzoni**: un cartello e lo spezzone per ogni frase segnalata, fonti in coda.
-
-## Altre notizie (a posteriori, solo rimando)
-
-Di base tramite **TaDaMoo in A2A** (`http://127.0.0.1:7232`, capacità `ricerca`); in alternativa
-ricerca diretta (DuckDuckGo o Firecrawl locale, acceso e spento dal radar) con giudizio di un LLM.
-Le fonti si classificano come indipendenti o allineate a chi parla e l'esito si mostra in modo neutro:
-other reports agree / disagree / partly agree, reported only by aligned sources, no other reports
-found. In tempo di guerra la propaganda degrada le notizie: **non entrano nell'indice né nei profili**,
-restano un rimando con i link.
-
-## Plausibilità del contenuto
-
-Funzione LLM «Content plausibility» (di base TaDaMoo agente): ragiona solo su fatti tecnici, storici,
-economici e di contesto, **senza notizie né ricerche in rete**, e dà 0-100 con ragionamento, supposizioni
-e «cosa dovrebbe essere vero». È una nota accanto alla frase, fuori dall'indice. Dal vivo se la strada è
-configurata, oppure a posteriori con «Check content plausibility» o `python -m radar plausibility <sessione>`.
-
-## LLM e harness: tutto configurabile
-
-Impostazioni → Routing: ogni funzione (spiegazione dal vivo, linguaggio, contraddizioni, spiegazione
-dettagliata, affermazioni verificabili, giudizio del riscontro, giudizi tipizzati Jev) va **diretta**
-a un fornitore di **llmswitch** (`/llm`, stesso registro e menu) o **tramite un agente** (A2A o API
-in stile OpenAI). Senza strada il radar usa spiegazioni a modello fisso e conteggi.
-
-## Persone e valutazione umana
-
-Nella scheda di ogni frase cinque cursori 0–100: veritiera, menzogna consapevole, inventata, poco
-convinta / in dubbio, non informata (legge un testo altrui). La pagina **People** raccoglie i video di
-una persona: linea di base da tutti i suoi video e, con abbastanza frasi etichettate da te (10 false,
-30 vere; le notizie non fanno da etichetta), pesi personali usati solo se, lasciando fuori un video alla volta, funzionano meglio dei pesi
-generali.
-
-## Prove
-
-- `python -m pytest` — parti pure del motore.
-- `python e2e/run_gui_tests.py` — prove sull'applicazione avviata, dalla GUI, con verifica delle
-  chiamate arrivate al motore; a fine giro apre la pagina di revisione con «Pubblica».
-  Con `--no-llm` il server parte con `RADAR_NO_LLM=1` (nessuna chiamata a LLM o agenti) e le prove
-  che li usano (T16, T20) si saltano; `--skip T08,T09` salta prove a scelta.
-
-## Struttura
-
-```
-radar/            motore (engine.py), sorgenti (ingest/), volto (video/), voce (audio/), parole (text/),
-                  fusione (fusion/), LLM e harness (llm/), riscontro (factcheck/), uscite (export/),
-                  connettori (connectors/), profili (profiles.py), server (server/)
-ui/               GUI (React), pagina HTML (src/report), renderer delle esportazioni (src/export),
-                  pagina del telefono e Argus Lite (src/mobile, src/lite)
-mobile/           app Flutter
-connectors/       estensione del browser, audiocap (C#)
-e2e/, tests/      prove
-docs/             piano, diario dei task
+```powershell
+python -m radar serve --open          # http://127.0.0.1:7340
 ```
 
-## Limiti, detti chiaramente
+1. **Who is it?** Pick a person profile, or leave *Unknown person*.
+2. Choose a source: drop a video, paste a link, start the webcam, choose an app window, pair the phone.
+3. Watch the console. The first claims build the baseline; verdicts lock as claims end.
+4. **Evidence index**: every claim with its signals (measured value, baseline, weight), replay,
+   your judgement and notes, and five 0–100 sliders for your own perception (truthful, knowing lie,
+   made up, unconvinced, not informed). Your ratings train the person's profile.
+5. **Verify & export**: side-by-side video, HTML page, clips video; optional content plausibility and
+   other reports (needs an LLM route, below).
 
-- La ricerca sull'inganno dal comportamento dà segnali deboli e poco trasferibili tra persone e
-  contesti; nessun numero mostrato è una probabilità misurata.
-- Chi legge un testo preparato o è allenato a parlare in pubblico mostra pochi segni anche quando il
-  contenuto è falso: lì conta il riscontro sul contenuto, non il volto.
-- Le micro-espressioni a 25–30 fotogrammi al secondo e il battito da video compresso sono indicativi.
+Command line:
+
+```powershell
+python -m radar analyze <file or link> [--name "..."]
+python -m radar export <session> video|html|clips
+python -m radar plausibility <session>
+python -m radar factcheck <session> [--all] [--claims 3,7]
+```
+
+Sessions are saved in `sessions/`; settings in `%LOCALAPPDATA%\deception-radar\`.
+
+### Sites that want you signed in
+
+Instagram and private Facebook posts need a signed-in browser: **Settings → Video links** → choose
+the browser where you are signed in (Firefox works best; Edge and Chrome must be closed while Argus
+reads the session). The session is read only to download the video you give, on your PC.
+
+### Phone
+
+Install the APK from the [release](https://github.com/nuspy/deception-radar/releases/latest) (or
+build it: `powershell -File tools\build_mobile.ps1`). Scan the pairing code on the PC home page.
+Then: stream the phone camera to the PC, analyse on the phone with **Argus Lite**, or send a phone
+video or a link to the PC. The app is in Android's **Share** menu: share a reel or a post from
+Facebook, Instagram, YouTube, TikTok, or a video from the gallery or WhatsApp, and the PC analysis
+opens. Phone and PC must reach each other (same Wi-Fi, or a VPN such as Tailscale). The iOS code is
+there but must be built on a Mac.
+
+### Browser extension (web meetings)
+
+Unzip `deception-radar-extension.zip` from the release, or use `connectors/extension`, and load it
+in Chrome or Edge (*Extensions → Developer mode → Load unpacked*). In Meet, Teams, Zoom web, Webex,
+Jitsi or Whereby, pick a participant: the radar opens in the side panel.
+
+### LLMs (optional)
+
+Without an LLM the radar works fully (the index never uses one). In **Settings → Routing** each
+function — live explanation, language cues, contradictions, detailed explanation, verifiable claims,
+other-reports comparison, content plausibility, second opinion — goes **directly** to a provider of
+[llmswitch](https://github.com/nuspy/llmswitch) (`/llm`) or **through an agent** (A2A or an
+OpenAI-style API). `RADAR_NO_LLM=1` switches every LLM call off.
+
+## Tests
+
+```powershell
+pip install -e .[test]
+python -m pytest                              # engine parts
+python e2e/run_gui_tests.py --no-llm          # the real app driven from its GUI
+```
+
+The GUI tests start the app, act on the real controls, check the calls received by the engine and
+open a review page with screenshots. They need your own clips in `testdata/` (`clip60.mp4`, a
+one-minute video of a person speaking, and `fake_cam.y4m` / `fake_mic.wav` for the fake webcam).
+
+## Layout
+
+```
+radar/        engine (engine.py), sources (ingest/), face (video/), voice (audio/), words (text/),
+              fusion (fusion/), LLM routes (llm/), other reports (factcheck/), outputs (export/),
+              connectors (connectors/), people (profiles.py), server (server/)
+ui/           web interface (React), HTML page (src/report), export renderer (src/export),
+              phone page and Argus Lite (src/mobile, src/lite)
+mobile/       Flutter app
+connectors/   browser extension, audiocap (C#, per-process audio capture)
+tools/        model download, phone app build, session tools
+e2e/, tests/  tests
+```
+
+## Limits, said plainly
+
+- Research on deception from behaviour finds weak signals that transfer poorly between people and
+  situations. No number shown is a measured probability.
+- People reading a prepared text, or trained to speak in public, show few cues even when the content
+  is false; the radar widens the scale for them, which also widens its mistakes.
+- Micro-expressions at 25–30 frames per second and pulse from compressed video are indicative only.
+
+## License
+
+[Deception Radar Community and Commercial License](LICENSE): free for individuals and for
+organisations under USD 10 million annual revenue; a commercial license is needed above that, and
+for offering the analysis as a hosted service. Third-party components keep their own licenses
+([THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)).
+
+© 2026 Andrea Taini

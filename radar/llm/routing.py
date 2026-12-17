@@ -38,8 +38,9 @@ DEFAULT = {
     "version": 1,
     "functions": {k: {"mode": "direct", "harness": None, "level": "none" if v["live"] else "inherit"}
                   for k, v in FUNCTIONS.items()},
-    # riscontro completo: "harness" (tutto all'agente) oppure "direct" (le strade qui sotto)
-    "factcheck": {"mode": "harness", "harness": "tadamoo-a2a", "scope": "flagged", "max_sources": 5},
+    # riscontro completo: "harness" (tutto all'agente) oppure "direct" (le strade qui sotto).
+    # Di base nessun LLM: le funzioni si accendono dalle impostazioni (llmswitch o un harness)
+    "factcheck": {"mode": "direct", "harness": "tadamoo-a2a", "scope": "flagged", "max_sources": 5},
     "search": {"mode": "duckduckgo", "harness": "tadamoo-a2a"},
     "reader": {"mode": "plain", "harness": "tadamoo-a2a"},
     "harnesses": [
@@ -51,7 +52,8 @@ DEFAULT = {
     ],
     "firecrawl": {
         "url": "http://127.0.0.1:3002",
-        "compose_file": r"C:\Projects\Personalities\docker-compose.yml",
+        # il docker-compose con il servizio Firecrawl (vuoto: Firecrawl non si accende da qui)
+        "compose_file": "",
         "profile": "ricerca",
         "service": "firecrawl",
         "services": ["firecrawl", "playwright-ricerca", "rabbitmq-ricerca", "nuq-postgres", "redis-ricerca", "searxng"],

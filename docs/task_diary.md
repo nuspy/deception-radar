@@ -109,6 +109,16 @@
   menu Condividi di Android (link da Facebook, Instagram, YouTube, TikTok, video da galleria o
   WhatsApp) e apre l'analisi del PC. Corretti l'abbinamento che si perdeva a ogni riavvio dell'app
   (porta interna casuale) e le chiamate a vuoto subito dopo l'abbinamento. Prove T22 e T23.
+- 17/12/2026 — Linea di base dall'intero video, per contesto (scelta dell'utente: il primo minuto dava
+  falsi allarmi quando chi parla cambia tono). Corretti: conteggi trattati come conteggi, dispersione
+  minima della base per contesto, sopracciglia alzate mentre si parla non più micro-espressioni,
+  frequenze non misurate sotto i 2 s. Reel Facebook di prova analizzato per intero.
+- 17/12/2026 — Pubblicazione su GitHub (richiesta dell'utente): repository pubblico nuspy/deception-radar,
+  licenza come TaDaMoo (Community and Commercial License), README in inglese e italiano, script dei
+  modelli, release con APK, estensione e audiocap, pagina del profilo nuspy. Questo diario e il piano
+  restano fuori dal repository pubblico (ramo «public» senza docs/task_diary.md e docs/piano_sviluppo.md);
+  storia dei commit pubblicata com'è. Strade LLM predefinite del codice pubblico: nessuna (le
+  impostazioni salvate sul PC dell'utente restano le sue, copia in routing.json.bak-20261217).
 - 17/12/2026 — Interruttore RADAR_NO_LLM e prove `--no-llm` (richiesta dell'utente: lavorare senza
   LLM né agenti).
 - 17/12/2026 — Discorso di prova ripubblicato su tadamoo.com/deception-radar/the-speech.html:
