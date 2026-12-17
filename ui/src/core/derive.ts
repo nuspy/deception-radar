@@ -49,6 +49,7 @@ function interp(progress: [number, number][] | undefined, t: number, fallback: n
 const EXT_TEXT: Record<string, string> = {
   contradicted: "Contradicted by",
   confirmed: "Confirmed by",
+  "only aligned sources": "Only aligned sources:",
   mixed: "Partly supported by",
   "no public record": "No public record",
   "appears invented": "Appears invented",
@@ -87,9 +88,12 @@ export function deriveState(tl: Timeline, t: number, live = false): ViewState {
     }
   }
   const prevFlag = last?.verdict && (last.verdict.label === "LIE" || last.verdict.label === "FABRICATED");
+  // il verdetto appena chiuso resta in vista qualche istante anche se la frase dopo è già cominciata:
+  // altrimenti con un parlato fitto non si fa in tempo a leggerlo
+  const hold = last && last.verdict && t - last.end < (prevFlag ? 3.0 : 1.5);
 
   // 1) una frase in corso
-  if (active && (active.verdict || active.progress)) {
+  if (active && (active.verdict || active.progress) && !hold) {
     const p = interp(active.progress, t, active.verdict?.p ?? 0.1);
     const raised = p >= th.attention;
     if (raised) for (const z of active.zones ?? []) zones[z] = Math.max(zones[z] ?? 0, 0.6 + 0.4 * Math.min(1, (p - th.attention) / 0.3));
@@ -102,7 +106,7 @@ export function deriveState(tl: Timeline, t: number, live = false): ViewState {
     };
   }
   // 2) dal vivo, tratto aperto non ancora trascritto
-  if (live && tl.liveRun && tl.head - tl.liveRun.t < 1.5) {
+  if (live && tl.liveRun && tl.head - tl.liveRun.t < 1.5 && !hold) {
     const r = tl.liveRun;
     const raised = r.p >= th.attention;
     if (raised) for (const z of r.zones) zones[z] = Math.max(zones[z] ?? 0, 0.8);

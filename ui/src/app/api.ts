@@ -1,6 +1,13 @@
 // Chiamate al motore. Stesso indirizzo della pagina, oppure `?engine=` (estensione, telefono).
 const params = new URLSearchParams(location.search);
-export const ENGINE: string = (params.get("engine") || (window as any).RADAR_ENGINE || "").replace(/\/$/, "");
+function savedEngine(): string {
+  try {
+    return localStorage.getItem("radarEngine") || "";
+  } catch {
+    return "";
+  }
+}
+export const ENGINE: string = (params.get("engine") || (window as any).RADAR_ENGINE || savedEngine()).replace(/\/$/, "");
 
 export function url(path: string): string {
   return ENGINE + path;

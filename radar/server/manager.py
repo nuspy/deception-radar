@@ -73,14 +73,18 @@ class Manager:
 
     # --- avvio -------------------------------------------------------------
 
-    def _analyzer(self, s: Session, live: bool) -> Analyzer:
+    def _analyzer(self, s: Session, live: bool, profile: str | None = None) -> Analyzer:
         llm = ClaimLLM() if ClaimLLM.any_configured() else None
-        return Analyzer(s, live=live, on_event=lambda e: self.broadcast(s.id, e), llm=llm)
+        an = Analyzer(s, live=live, on_event=lambda e: self.broadcast(s.id, e), llm=llm)
+        if profile:
+            an.use_profile(profile)
+            s.set(profile=an.profile_id)
+        return an
 
     def start_file(self, path: Path, name: str, pace: float = 0.0, source_kind: str = "file",
-                   source_value: str | None = None) -> Running:
+                   source_value: str | None = None, profile: str | None = None) -> Running:
         s = Session.create(name, source_kind, source_value or str(path), {"file": str(path)})
-        an = self._analyzer(s, live=False)
+        an = self._analyzer(s, live=False, profile=profile)
         r = Running(s, an)
         r.phase = "analysing"
 
@@ -96,7 +100,7 @@ class Manager:
         threading.Thread(target=self._reap, args=(s.id,), daemon=True).start()
         return r
 
-    def start_url(self, url: str, name: str | None = None, pace: float = 0.0) -> Running:
+    def start_url(self, url: str, name: str | None = None, pace: float = 0.0, profile: str | None = None) -> Running:
         s = Session.create(name or url, "url", url)
         r = Running(s, None)
         r.phase = "downloading"
@@ -113,7 +117,7 @@ class Manager:
                     s.set(name=title.read_text(encoding="utf-8").strip()[:120])
                 s.meta["source"]["file"] = str(p)
                 s.save_meta()
-                an = self._analyzer(s, live=False)
+                an = self._analyzer(s, live=False, profile=profile)
                 r.analyzer = an
                 r.phase = "analysing"
 
@@ -136,9 +140,10 @@ class Manager:
         threading.Thread(target=work, daemon=True).start()
         return r
 
-    def start_live(self, name: str, kind: str, extra: dict | None = None, record: bool = True) -> Running:
+    def start_live(self, name: str, kind: str, extra: dict | None = None, record: bool = True,
+                   profile: str | None = None) -> Running:
         s = Session.create(name, kind, name, extra)
-        an = self._analyzer(s, live=True)
+        an = self._analyzer(s, live=True, profile=profile)
         feed = LiveFeed(an, record=record)
         r = Running(s, an)
         r.source = feed
@@ -156,6 +161,9 @@ class Manager:
             time.sleep(2.0)
             r = self.running.get(sid)
             if r is None or not isinstance(r.source, LiveFeed) or r.source.closed:
+                return
+            if r.extra.get("stoppers"):
+                # finestre e connettori si fermano da sé: una finestra immobile non manda fotogrammi
                 return
             f = r.source
             last = max(f.last_video, f.last_audio)
@@ -181,6 +189,11 @@ class Manager:
         if r is None:
             return False
         src = r.source
+        for fn in r.extra.get("stoppers", []):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                log.exception("arresto della sorgente")
         if isinstance(src, LiveFeed):
             src.close()
             if self.loop is not None:

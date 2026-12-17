@@ -11,6 +11,7 @@ from collections import deque
 from dataclasses import asdict
 from pathlib import Path
 
+import numpy as np
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -162,12 +163,12 @@ async def create_session(request: Request):
         p = Path(d.get("path") or "")
         if not p.is_file():
             raise HTTPException(400, "file not found")
-        r = manager.start_file(p, d.get("name") or p.stem, pace=pace)
+        r = manager.start_file(p, d.get("name") or p.stem, pace=pace, profile=d.get("profile") or None)
     elif kind == "url":
         url = (d.get("url") or "").strip()
         if not url.startswith(("http://", "https://")):
             raise HTTPException(400, "invalid link")
-        r = manager.start_url(url, d.get("name") or None, pace=pace)
+        r = manager.start_url(url, d.get("name") or None, pace=pace, profile=d.get("profile") or None)
     elif kind == "window":
         from ..ingest.window import start_window
         r = start_window(manager, d)
@@ -265,7 +266,12 @@ async def reanalyze_route(sid: str, request: Request):
 @app.patch("/api/sessions/{sid}/claims/{cid}")
 async def patch_claim(sid: str, cid: int, request: Request):
     d = await request.json()
-    fields = {k: d[k] for k in ("note", "judgement") if k in d}
+    fields = {k: d[k] for k in ("note", "judgement", "human") if k in d}
+    if isinstance(fields.get("human"), dict):
+        # la percezione di chi rivede: cinque valori 0-100 (o null) e quando è stata data
+        keep = ("truthful", "lie", "invented", "unconvinced", "uninformed")
+        fields["human"] = {k: (None if fields["human"].get(k) is None else max(0, min(100, int(fields["human"][k]))))
+                           for k in keep} | {"at": time.time()}
     r = manager.get(sid)
     if r is not None and r.analyzer is not None and cid < len(r.analyzer.claims):
         r.analyzer.claims[cid].update(fields)
@@ -378,7 +384,8 @@ async def live_offer(request: Request):
             raise HTTPException(404, "live session not found")
     else:
         r = manager.start_live(d.get("name") or "Live", d.get("source") or "webcam",
-                               {k: d[k] for k in ("device", "platform", "page", "participant") if k in d})
+                               {k: d[k] for k in ("device", "platform", "page", "participant") if k in d},
+                               profile=d.get("profile") or None)
         sid = r.session.id
     from ..ingest.live import LiveFeed
     if not isinstance(r.source, LiveFeed):
@@ -449,6 +456,148 @@ def firecrawl_action(action: str):
     raise HTTPException(400, "unknown action")
 
 
+# --- profili delle persone -------------------------------------------------------
+
+@app.get("/api/profiles")
+def profiles_list():
+    from .. import profiles
+    return profiles.list_profiles()
+
+
+@app.post("/api/profiles")
+async def profiles_create(request: Request):
+    from .. import profiles
+    d = await request.json()
+    p = profiles.create(d.get("name") or "Person")
+    sid = d.get("session")
+    if sid:
+        _session(sid)
+        return _link_profile(sid, p["id"])
+    return profiles.summary(p)
+
+
+@app.get("/api/profiles/{pid}")
+def profiles_get(pid: str):
+    from .. import profiles
+    p = profiles.load(pid)
+    if p is None:
+        raise HTTPException(404, "profile not found")
+    out = profiles.summary(p)
+    out["weights"] = p.get("weights") or {}
+    out["labels_count"] = p.get("labels_count") or {}
+    out["baseline_features"] = {k: {"n": len(v), "median": float(np.median(v)) if v else None}
+                                for k, v in (p.get("baseline") or {}).items()}
+    out["session_rows"] = []
+    for sid in p.get("sessions", []):
+        s = Session(sid)
+        if s.exists():
+            out["session_rows"].append({"id": sid, "name": s.meta.get("name"), "created": s.meta.get("created"),
+                                        "duration": s.meta.get("duration")})
+    return out
+
+
+@app.patch("/api/profiles/{pid}")
+async def profiles_patch(pid: str, request: Request):
+    from .. import profiles
+    p = profiles.load(pid)
+    if p is None:
+        raise HTTPException(404, "profile not found")
+    d = await request.json()
+    if d.get("name"):
+        p["name"] = str(d["name"])[:80]
+        profiles.save(p)
+    return profiles.summary(p)
+
+
+@app.delete("/api/profiles/{pid}")
+def profiles_delete(pid: str):
+    from .. import profiles
+    profiles.delete(pid)
+    return {"ok": True}
+
+
+@app.post("/api/profiles/{pid}/recompute")
+def profiles_recompute(pid: str):
+    from .. import profiles
+    try:
+        return profiles.summary(profiles.recompute(pid))
+    except KeyError:
+        raise HTTPException(404, "profile not found")
+
+
+def _link_profile(sid: str, pid: str | None) -> dict:
+    """Collega (o scollega) una sessione a un profilo e la rianalizza con la sua linea di base."""
+    from .. import profiles
+    from ..reanalyze import reanalyze
+    s = _session(sid)
+    old = s.meta.get("profile")
+    if old and old != pid:
+        try:
+            profiles.unlink(old, sid)
+        except KeyError:
+            pass
+    if manager.get(sid):
+        raise HTTPException(409, "session is still running")
+    job = jobs.start("reanalyze", sid, {"profile": pid}, lambda j: reanalyze(s, j, profile=pid),
+                     on_change=lambda j: manager.broadcast(sid, {"type": "job", "job": j.json()}))
+    if pid:
+        s.set(profile_suggestion=None)
+    return {"ok": True, "job": job.id, "profile": pid}
+
+
+@app.post("/api/sessions/{sid}/profile")
+async def session_profile(sid: str, request: Request):
+    d = await request.json()
+    return _link_profile(sid, d.get("profile") or None)
+
+
+# --- connettori ----------------------------------------------------------------
+
+@app.get("/api/connectors")
+def connectors_get():
+    from .. import connectors
+    return connectors.public()
+
+
+@app.put("/api/connectors")
+async def connectors_put(request: Request):
+    from .. import connectors
+    return connectors.save(await request.json())
+
+
+@app.post("/api/connectors/zoom/webhook")
+async def zoom_webhook(request: Request):
+    from ..connectors import zoom_rtms
+    raw = await request.body()
+    evt = json.loads(raw or b"{}")
+    if evt.get("event") != "endpoint.url_validation" and not zoom_rtms.verify_signature(
+            {k.lower(): v for k, v in request.headers.items()}, raw):
+        raise HTTPException(401, "invalid signature")
+    return zoom_rtms.on_webhook(manager, evt)
+
+
+@app.post("/api/connectors/bots/join")
+async def bots_join(request: Request):
+    from ..connectors import bots
+    d = await request.json()
+    try:
+        return bots.join(manager, d.get("meeting_url", ""), d.get("name"))
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.websocket("/ws/attendee/{token}")
+async def ws_attendee(ws: WebSocket, token: str):
+    from ..connectors import bots
+    await ws.accept()
+    try:
+        while True:
+            msg = await ws.receive_json()
+            await asyncio.get_running_loop().run_in_executor(None, bots.on_audio_message, token, msg)
+    except WebSocketDisconnect:
+        pass
+
+
 # --- WebSocket ----------------------------------------------------------------
 
 @app.websocket("/ws/sessions/{sid}")
@@ -486,6 +635,17 @@ async def ws_session(ws: WebSocket, sid: str):
 
 # --- GUI -------------------------------------------------------------------------
 
+@app.get("/fakecall/")
+def fakecall():
+    """Pagina di prova dell'estensione: una «chiamata» con due miniature video."""
+    return FileResponse(ROOT / "e2e" / "fakecall.html")
+
+
+@app.get("/fakecall/clip.mp4")
+def fakecall_clip():
+    return FileResponse(ROOT / "testdata" / "clip60.mp4", media_type="video/mp4")
+
+
 @app.get("/review/{run}")
 def review_page(run: str):
     p = ROOT / "e2e" / "results" / run / "review.html"
@@ -520,6 +680,21 @@ async def review_publish(run: str, request: Request):
 
 # l'ordine conta: /llm va montato prima della GUI, che prende tutto il resto
 _mount_llmswitch()
+
+# la pagina del telefono (anche Argus Lite nel browser): /m/mobile.html
+if (ROOT / "ui" / "dist-mobile").is_dir():
+    app.mount("/m", StaticFiles(directory=ROOT / "ui" / "dist-mobile", html=True), name="mobile")
+
+
+@app.get("/zoomapp")
+def zoom_app():
+    """Il pannello dentro Zoom (Zoom App): la vista compatta, con le intestazioni che Zoom richiede."""
+    resp = RedirectResponse("/#/view/latest")
+    resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline' data: blob: ws: wss:"
+    resp.headers["Referrer-Policy"] = "same-origin"
+    return resp
 
 if UI_DIST.is_dir():
     app.mount("/", StaticFiles(directory=UI_DIST, html=True), name="ui")

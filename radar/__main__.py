@@ -31,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     f = sub.add_parser("factcheck")
     f.add_argument("session")
     f.add_argument("--all", action="store_true")
+    f.add_argument("--claims", help="id delle affermazioni, separati da virgole")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -74,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
         j = jobs.start(f"export-{args.kind}", sess.id, {}, lambda jb: run_export(sess, args.kind, jb, {}), printer)
     else:
         from .factcheck.checker import run_factcheck
-        j = jobs.start("factcheck", sess.id, {}, lambda jb: run_factcheck(sess, jb, scope="all" if args.all else None), printer)
+        j = jobs.start("factcheck", sess.id, {}, lambda jb: run_factcheck(sess, jb, scope="all" if args.all else None,
+                                                                          claim_ids=args.claims), printer)
     while j.finished is None:
         import time
         time.sleep(0.5)

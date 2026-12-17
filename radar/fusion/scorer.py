@@ -75,6 +75,8 @@ class Scorer:
         self.signals = self.cfg["signals"]
         # (attenzione, menzogna); None = quelle delle impostazioni
         self.thresholds = thresholds
+        # pesi personali di un profilo: moltiplicatore dell'evidenza per segnale (radar/profiles.py)
+        self.signal_mult: dict[str, float] = {}
 
     def probability(self, s: float) -> float:
         return 1.0 / (1.0 + math.exp(-(self.cal["a"] * s - self.cal["b"])))
@@ -97,6 +99,9 @@ class Scorer:
                 z = (v - center) / scale
                 dz = z if sig["dir"] == "up" else -z
                 e = float(np.clip((dz - cal["z_start"]) / cal["z_span"], 0, 1))
+            m = self.signal_mult.get(sig["id"])
+            if m is not None:
+                e = float(np.clip(e * m, 0, 1))
             profile = sig["profile"]
             if profile == "$llm":
                 profile = (llm or {}).get("profile") or "neutral"

@@ -18,7 +18,8 @@ import { ClaimDetail, Transcript } from "../app/components/Evidence";
 import { BrandMark, Disclaimer, LabelPill } from "../app/components/common";
 
 const OUT: Record<string, string> = {
-  contradicted: "Contradicted", confirmed: "Confirmed", mixed: "Mixed", "no public record": "No public record",
+  contradicted: "Contradicted", confirmed: "Confirmed", "only aligned sources": "Only aligned sources", mixed: "Mixed",
+  "no public record": "No public record",
   "appears invented": "Appears invented", error: "Check failed",
 };
 

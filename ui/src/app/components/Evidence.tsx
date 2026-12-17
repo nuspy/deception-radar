@@ -1,6 +1,6 @@
 // L'indice delle evidenze: le affermazioni con esito, filtrabili, da rivedere e annotare.
 import { useMemo, useState } from "react";
-import type { Claim } from "../../core/types";
+import type { Claim, HumanKey } from "../../core/types";
 import type { Timeline } from "../../core/timeline";
 import { fmtTime } from "../../core/derive";
 import { api } from "../api";
@@ -13,9 +13,55 @@ const ROWS = [
 ];
 
 const OUTCOME_LABEL: Record<string, string> = {
-  contradicted: "Contradicted", confirmed: "Confirmed", mixed: "Mixed", "no public record": "No public record",
-  "appears invented": "Appears invented", error: "Check failed",
+  contradicted: "Contradicted", confirmed: "Confirmed", "only aligned sources": "Only aligned sources", mixed: "Mixed",
+  "no public record": "No public record", "appears invented": "Appears invented", error: "Check failed",
 };
+
+const HUMAN: [HumanKey, string, string][] = [
+  ["truthful", "Truthful", "says what they believe is true"],
+  ["lie", "Knowing lie", "knows it is false and says it anyway"],
+  ["invented", "Made up on the spot", "builds details they do not know"],
+  ["unconvinced", "Unconvinced or in doubt", "says it without really believing it"],
+  ["uninformed", "Not informed", "reads or repeats something they do not know about"],
+];
+
+/** La percezione di chi rivede: cinque cursori 0-100, ognuno attivo solo se lo si tocca. */
+export function HumanRating({ c, sid, readOnly }: { c: Claim; sid?: string; readOnly?: boolean }) {
+  const [vals, setVals] = useState<Partial<Record<HumanKey, number | null>>>(() => ({ ...(c.human ?? {}) }));
+  const save = (next: Partial<Record<HumanKey, number | null>>) => {
+    if (!sid) return;
+    const body = Object.fromEntries(HUMAN.map(([k]) => [k, next[k] ?? null]));
+    api.patch(`/api/sessions/${sid}/claims/${c.id}`, { human: body }).catch(() => undefined);
+  };
+  const any = HUMAN.some(([k]) => vals[k] != null);
+  if (readOnly && !any) return null;
+  return (
+    <fieldset className="human">
+      <legend>{readOnly ? "Reviewer's perception" : "Your perception (0–100)"}</legend>
+      {HUMAN.map(([k, label, help]) => {
+        const v = vals[k];
+        const on = v != null;
+        return (
+          <div className="human-row" key={k}>
+            {!readOnly && (
+              <input type="checkbox" aria-label={`Rate “${label}”`} checked={on}
+                onChange={(e) => { const n = { ...vals, [k]: e.target.checked ? 50 : null }; setVals(n); save(n); }} />
+            )}
+            <div className="human-label"><span>{label}</span><small>{help}</small></div>
+            {readOnly ? (
+              <span className="human-bar"><span style={{ width: `${v ?? 0}%` }} /></span>
+            ) : (
+              <input type="range" min={0} max={100} step={1} value={v ?? 50} disabled={!on} aria-label={`${label}, 0 to 100`}
+                onChange={(e) => setVals({ ...vals, [k]: +e.target.value })}
+                onPointerUp={() => save(vals)} onKeyUp={() => save(vals)} onBlur={() => save(vals)} />
+            )}
+            <span className="human-val mono">{on ? v : "—"}</span>
+          </div>
+        );
+      })}
+    </fieldset>
+  );
+}
 
 export function ClaimDetail({ c, sid, onSeek, rewind, readOnly }: { c: Claim; sid?: string; onSeek?: (t: number) => void;
   rewind: number; readOnly?: boolean }) {
@@ -61,6 +107,12 @@ export function ClaimDetail({ c, sid, onSeek, rewind, readOnly }: { c: Claim; si
           {c.llm?.contradiction_why && <div>Consistency: {String(c.llm.contradiction_why)}</div>}
         </div>
       )}
+      {(c.llm as any)?.second_opinion && (
+        <div className="muted" style={{ fontSize: "0.9rem" }}>
+          Second opinion (vision model, agreement {Math.round(((c.llm as any).second_opinion.agree ?? 0) * 100)}%):{" "}
+          {(c.llm as any).second_opinion.notes}
+        </div>
+      )}
       {ext && (
         <div className="ext-box">
           <h4>External record · {OUTCOME_LABEL[ext.outcome] ?? ext.outcome}</h4>
@@ -69,6 +121,7 @@ export function ClaimDetail({ c, sid, onSeek, rewind, readOnly }: { c: Claim; si
             <div key={i} style={{ marginTop: 8 }}>
               <a href={s.url} target="_blank" rel="noreferrer">{s.title || s.url}</a>
               <span className="muted"> {[s.publisher, s.date].filter(Boolean).join(" · ")}</span>
+              {(s as any).alignment && <span className={`pill${(s as any).alignment === "aligned" ? " fab" : " ok"}`} style={{ marginLeft: 6 }}>{(s as any).alignment}</span>}
               {s.excerpt && <blockquote>{s.excerpt}</blockquote>}
             </div>
           ))}
@@ -77,6 +130,7 @@ export function ClaimDetail({ c, sid, onSeek, rewind, readOnly }: { c: Claim; si
           </div>
         </div>
       )}
+      <HumanRating c={c} sid={sid} readOnly={readOnly || !sid} />
       {!readOnly && sid && (
         <>
           <div className="judge" role="group" aria-label="Your judgement">

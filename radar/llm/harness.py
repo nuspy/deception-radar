@@ -46,6 +46,16 @@ def _slot(h: dict) -> threading.Semaphore:
         return s
 
 
+def context_id(context: str | None) -> str:
+    """Un contextId valido per A2A: 1-64 lettere, cifre, punti, trattini, trattini bassi."""
+    import hashlib
+    import re as _re
+    c = context or "deception-radar"
+    if len(c) <= 64 and _re.fullmatch(r"[A-Za-z0-9._-]+", c):
+        return c
+    return "dr-" + hashlib.sha1(c.encode("utf-8")).hexdigest()[:24]
+
+
 def _a2a_base(h: dict) -> str:
     url = h["url"].rstrip("/")
     return url if url.endswith("/a2a") else url + "/a2a"
@@ -84,7 +94,7 @@ def a2a(h: dict, text: str, data: dict | None = None, context: str | None = None
     if payload:
         parts.append({"data": payload})
     body = {"message": {"role": "ROLE_USER", "messageId": uuid.uuid4().hex,
-                        "contextId": context or "deception-radar", "parts": parts},
+                        "contextId": context_id(context), "parts": parts},
             "configuration": {"blocking": False}}
     timeout = float(h.get("timeout") or 600)
     poll = float(h.get("poll") or 10)
@@ -125,7 +135,7 @@ def openai_chat(h: dict, messages: list[dict], context: str | None = None,
                 max_tokens: int | None = None) -> str:
     url = h["url"].rstrip("/")
     hd = _headers(h)
-    sess = context or "deception-radar"
+    sess = context_id(context)
     if h.get("session_header"):
         hd[h["session_header"]] = sess
     api = h.get("api") or "chat"

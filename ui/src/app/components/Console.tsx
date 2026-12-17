@@ -40,6 +40,7 @@ export function Console({ tl, sid, running, thumb, live, compact, handleRef, onT
   src?: string;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const circleRef = useRef<HTMLCanvasElement>(null);
   const waveRef = useRef<HTMLCanvasElement>(null);
@@ -110,8 +111,9 @@ export function Console({ tl, sid, running, thumb, live, compact, handleRef, onT
         const ctx = sizeCanvas(oc);
         if (ctx) {
           ctx.clearRect(0, 0, oc.clientWidth, oc.clientHeight);
-          const vw = v?.videoWidth || tl.meta.video?.width || 16;
-          const vh = v?.videoHeight || tl.meta.video?.height || 9;
+          const im = imgRef.current;
+          const vw = v?.videoWidth || im?.naturalWidth || tl.meta.video?.width || 16;
+          const vh = v?.videoHeight || im?.naturalHeight || tl.meta.video?.height || 9;
           const vr = fitRect({ x: 0, y: 0, w: oc.clientWidth, h: oc.clientHeight }, vw, vh);
           drawOverlay(ctx, vr, st, Math.max(0.7, oc.clientWidth / 900));
         }
@@ -176,7 +178,7 @@ export function Console({ tl, sid, running, thumb, live, compact, handleRef, onT
             <video ref={videoRef} src={mediaSrc} playsInline preload="auto" muted={!!stream}
               onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
           ) : thumb ? (
-            <img className="thumb" src={`data:image/jpeg;base64,${thumb}`} alt="Live feed" />
+            <img ref={imgRef} className="thumb" src={`data:image/jpeg;base64,${thumb}`} alt="Live feed" />
           ) : null}
           <canvas ref={overlayRef} aria-hidden="true" />
           {live && (

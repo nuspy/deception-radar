@@ -6,6 +6,7 @@ import { Analysis } from "./pages/Analysis";
 import { Sessions } from "./pages/Sessions";
 import { Settings } from "./pages/Settings";
 import { Viewer } from "./pages/Viewer";
+import { People } from "./pages/People";
 import { Disclaimer, BrandMark } from "./components/common";
 
 const FALLBACK_DISCLAIMER =
@@ -15,6 +16,7 @@ function NavIcon({ name }: { name: string }) {
   const p: Record<string, string> = {
     new: "M12 5v14M5 12h14",
     sessions: "M4 6h16M4 12h16M4 18h10",
+    people: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 8c0-3.3 3.1-6 7-6s7 2.7 7 6",
     settings: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.5 4a8.5 8.5 0 0 0-.2-1.8l2-1.6-2-3.4-2.4 1a8.6 8.6 0 0 0-3.1-1.8L14.4 2h-4l-.4 2.4A8.6 8.6 0 0 0 7 6.2l-2.4-1-2 3.4 2 1.6a8.5 8.5 0 0 0 0 3.6l-2 1.6 2 3.4 2.4-1a8.6 8.6 0 0 0 3.1 1.8l.4 2.4h4l.4-2.4a8.6 8.6 0 0 0 3.1-1.8l2.4 1 2-3.4-2-1.6c.1-.6.2-1.2.2-1.8z",
   };
   return (
@@ -44,6 +46,7 @@ export function App() {
   const nav = [
     { href: "#/", key: "", label: "New analysis", icon: "new" },
     { href: "#/sessions", key: "sessions", label: "Evidence", icon: "sessions" },
+    { href: "#/people", key: "people", label: "People", icon: "people" },
     { href: "#/settings", key: "settings", label: "Settings", icon: "settings" },
   ];
   const current = page === "s" ? "sessions" : page;
@@ -70,6 +73,7 @@ export function App() {
         {page === "sessions" && <Sessions />}
         {page === "s" && route[1] && <Analysis sid={route[1]} />}
         {page === "settings" && <Settings section={route[1]} />}
+        {page === "people" && <People pid={route[1]} />}
       </main>
       <nav className="bottomnav" aria-label="Main">
         {nav.map((n) => (
