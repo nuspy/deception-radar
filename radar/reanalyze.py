@@ -52,20 +52,33 @@ def load_analyzer(s: Session, **overrides) -> Analyzer:
     subj = ev.get("subject")
     if subj is not None and subj >= 0:
         an.subject_override = subj
+    an._identity_saved = ev.get("identity")
+    an.profile_id = s.meta.get("profile")
     an._final_pass = True
     an._stt_done = True
     return an
 
 
-def reanalyze(s: Session, job=None, subject="keep", **overrides) -> dict:
+def reanalyze(s: Session, job=None, subject="keep", profile="keep", **overrides) -> dict:
     over = {k: v for k, v in overrides.items() if v is not None}
     an = load_analyzer(s, **over)
     if subject != "keep":
         an.set_subject(subject)
+    if profile != "keep":
+        an.profile_id = profile or None
     if job is not None:
         job.update(0.1, "rescoring claims")
     an.rescore_all()
     an.save(frames=False)
+    if an.profile_id:
+        from . import profiles
+        p = profiles.load(an.profile_id)
+        if p is not None:
+            if s.id not in p["sessions"]:
+                p["sessions"].append(s.id)
+                profiles.save(p)
+            profiles.recompute(an.profile_id)
+    s.set(profile=an.profile_id)
     flagged = sum(1 for c in an.claims if (c.get("verdict") or {}).get("label") in ("LIE", "FABRICATED"))
     s.set(subject=an.subject(), reanalysis={**over, "subject": an.subject()})
     if job is not None:

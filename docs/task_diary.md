@@ -2,69 +2,70 @@
 
 ## In corso adesso
 
-- Niente. Il piano è aggiornato; si aspetta il via per la fase 0.
+- Giro completo di prove dalla GUI (e2e/run_gui_tests.py) e correzione degli errori trovati.
+- Compilazione dell'APK Android dell'app del telefono.
+- Riscontro sulla frase dei chip delle lavatrici con la regola delle fonti indipendenti.
 
 ## In coda (senza GPU)
 
-- Fase 0: preparare il progetto (git, ambiente Python, formato della sessione, schema degli eventi).
-- Fase 3: le tre uscite (video affiancato, pagina HTML, video degli spezzoni) e il riscontro in rete a posteriori,
-  per via interna con Firecrawl e per harness esterno con TaDaMoo.
-- Fase 4: cattura della finestra e dell'audio di un'app sul PC.
-- Fase 5: app per telefono (prima telecamera per il PC, poi analisi autonoma).
-- Fase 6: estensione per Chrome ed Edge.
-- Fase 7: Zoom nativo, poi bot per Meet e Teams.
+- Prova dell'estensione del browser su una chiamata vera (serve aprire il pannello con un clic).
+- Prova dell'app sul telefono (APK da installare su andreas-s25-ultra).
+- Zoom RTMS e bot Attendee: scritti, da provare quando ci saranno le credenziali e Attendee acceso.
+- Compilazione iOS: il codice c'è, serve un Mac.
 
 ## In coda (con GPU)
 
-- Fase 1: analisi di un file video dall'inizio alla fine, con la GUI e con llmswitch agganciato.
-- Fase 2: analisi dal vivo con webcam e microfono.
-- Fase 8: motore più forte (contraddizioni, giudizi tipizzati, battito, modello addestrato).
+- Nessuno.
 
 ## Decisioni in attesa dell'utente
 
-- Nessuna. Manca solo il via per la fase 0.
+- Etichetta di contenuto ben visibile («CONTRADICTED BY SOURCES») accanto al verdetto del radar.
+- Funzione LLM di plausibilità del contenuto dal vivo.
+- Riconoscere i discorsi letti o provati e scriverlo sullo schermo.
+- Percorso della pagina pubblicata: «deceptios-radar» come scritto, o «deception-radar».
 
 ## Fatti
 
-- 17/12/2026 — Scritto il piano di sviluppo in `docs/piano_sviluppo.md`. Controllato cosa c'è sul PC: Whisper
-  large-v3 è già presente e si riusa. Controllato cosa permettono Zoom, Teams, Meet e Webex.
-- 17/12/2026 — Aggiornato il piano con le sei risposte dell'utente. Letto il progetto llmswitch per capire come
-  agganciarlo (si trova in `C:\Projects\llmswitch`, non in `llm-switch`).
-- 17/12/2026 — Trovato Firecrawl locale: è il profilo `ricerca` del compose di `C:\Projects\Personalities`. Oggi è
-  spento e Docker è chiuso: l'avvio non è stato provato.
-- 17/12/2026 — Controllate le porte di TaDaMoo sul server acceso: 7232 risponde l'agente e c'è l'A2A, 7233 è solo il
-  modello (al contrario di come ricordava l'utente).
-- 17/12/2026 — Aggiunti al piano: harness esterni configurabili (A2A e API in stile OpenAI), Firecrawl acceso e
-  spento dal radar, esito «FABRICATED» per le affermazioni inventate.
-
-- 17/12/2026 — Arrivata la risposta della sessione TaDaMoo: conferma porte e A2A, aggiunge tempi (minuti per
-  affermazione), una richiesta alla volta, fonti solo nel testo. Riportato nella sezione 5.7 del piano.
-
-- 17/12/2026 — Aggiunta al piano la tabella delle strade (sezione 5.8): per ogni funzione si sceglie tra via diretta
-  e harness. Aggiunto DuckDuckGo come ricerca diretta senza Docker.
+- 17/12/2026 — Scritto il piano di sviluppo in `docs/piano_sviluppo.md` e aggiornato con tutte le risposte.
+- 17/12/2026 — Motore Argus funzionante su file: volto, voce, parole, fusione, spiegazioni. Un video di
+  197 s si analizza in circa 80 s.
+- 17/12/2026 — Identità delle persone con SFace e unione delle identità tra inquadrature (prima la stessa
+  persona veniva divisa in più persone).
+- 17/12/2026 — Parlanti con WavLM (scaricato: la cache era vuota) e scelta della voce del soggetto dal
+  movimento delle labbra.
+- 17/12/2026 — Server, GUI (desktop e telefono), pagina HTML, video affiancato e spezzoni.
+- 17/12/2026 — Analizzato il discorso «The sanctions against Russia are here to stay» richiesto dall'utente;
+  video affiancato mandato al telefono con Taildrop; pagina pubblicata su
+  tadamoo.com/deceptios-radar/the-speech.html (contenitore `website`, cartella /opt/website/html).
+- 17/12/2026 — Riscontro in rete tramite TaDaMoo in A2A funzionante (40-120 s per frase). Corretto il
+  contextId troppo lungo.
+- 17/12/2026 — Cattura della finestra di un'app con il suo solo audio (programma audiocap in C#,
+  provato: cattura i 440 Hz del solo processo).
+- 17/12/2026 — Estensione Chrome/Edge, connettori Zoom RTMS e Attendee, app Flutter e Argus Lite scritti.
+- 17/12/2026 — Valutazione umana a cinque cursori, profili delle persone, regola delle fonti indipendenti
+  nel riscontro.
+- 17/12/2026 — 9 test di base del motore passati.
 
 ## Decisioni già prese
 
-- 17/12/2026 — Whisper per la trascrizione si riusa da quello già sul PC, senza scaricare.
+- 17/12/2026 — Whisper si riusa da quello già sul PC, senza scaricare.
 - 17/12/2026 — La scritta in inglese sull'inaffidabilità è sempre presente, nella GUI e in ogni uscita.
 - 17/12/2026 — L'aspetto dell'analisi segue i due screenshot in `docs/`.
-- 17/12/2026 — Le parole sullo schermo sono dirette: «LIE», «VERDICT LOCKED 99.8%», «ATTENTION LOWERED».
-- 17/12/2026 — Gli LLM si usano attraverso llmswitch, con un fornitore diverso per ogni funzione.
-- 17/12/2026 — Il riscontro delle affermazioni in rete si fa solo a posteriori e compare nelle uscite.
-- 17/12/2026 — Ordine delle integrazioni: cattura della finestra, poi estensione del browser, poi Zoom, poi i bot.
-- 17/12/2026 — Per ora è un progetto personale. Distribuzione da valutare, con possibile esclusione dell'UE nella licenza.
-- 17/12/2026 — Il nome resta Deception Radar. Il motore si chiama Argus.
-- 17/12/2026 — Per il riscontro si usa Firecrawl locale: il radar lo accende quando serve e poi lo spegne.
-- 17/12/2026 — In alternativa il riscontro si può delegare a un harness esterno configurabile; per noi TaDaMoo.
-- 17/12/2026 — Il riscontro parte dalle sole affermazioni segnalate, con l'opzione «tutte».
-- 17/12/2026 — Un'affermazione falsa può essere una menzogna o un'invenzione: due esiti distinti.
-- 17/12/2026 — Via di base per il riscontro su questo PC: TaDaMoo in A2A.
-- 17/12/2026 — La chiave A2A è facoltativa e per ora non è configurata.
-- 17/12/2026 — Tutte le strade restano configurabili: ricerca diretta con Firecrawl o DuckDuckGo oppure da harness;
-  accesso agli LLM diretto con llmswitch oppure tramite agente.
+- 17/12/2026 — Parole sullo schermo dirette: «LIE», «VERDICT LOCKED 99.8%», «ATTENTION LOWERED».
+- 17/12/2026 — Gli LLM passano da llmswitch, un fornitore per funzione, oppure da un harness.
+- 17/12/2026 — Riscontro in rete solo a posteriori, nelle uscite; di base TaDaMoo in A2A; chiave A2A facoltativa.
+- 17/12/2026 — Tutte le strade configurabili: ricerca diretta (DuckDuckGo, Firecrawl) o da harness; LLM
+  diretto con llmswitch o tramite agente.
+- 17/12/2026 — Integrazioni: finestra, poi estensione, poi Zoom, poi bot.
+- 17/12/2026 — Progetto personale; distribuzione da valutare, con possibile esclusione dell'UE.
+- 17/12/2026 — Nome Deception Radar, motore Argus.
+- 17/12/2026 — Menzogna (LIE) e invenzione (FABRICATED) sono esiti distinti.
+- 17/12/2026 — Valutazione umana da 0 a 100 su: veritiera, menzogna, inventata, poco convinta, non informata.
+- 17/12/2026 — Nel riscontro «confirmed» vale solo con fonti indipendenti da chi parla; le fonti dello
+  stesso schieramento sono «allineate».
 
 ## Altri progetti aperti
 
 - llmswitch (`C:\Projects\llmswitch`): libreria dell'utente per i fornitori LLM, usata da questo progetto.
-- TaDaMoo (`E:\Projects\basalt`): harness locale, usato come harness esterno per il riscontro.
+- TaDaMoo (`E:\Projects\basalt`): harness locale, usato per il riscontro in rete.
 - Personalities (`C:\Projects\Personalities`): il suo compose contiene il Firecrawl locale che il radar riusa.

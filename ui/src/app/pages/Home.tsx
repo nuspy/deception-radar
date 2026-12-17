@@ -4,10 +4,11 @@ import { api, type SessionRow } from "../api";
 import { go } from "../router";
 import { localStreams, openCamera, publish } from "../webrtc";
 import { LabelPill, fmtDate, useToast } from "../components/common";
+import { PersonPicker } from "./People";
 
 interface Win { hwnd: number; title: string; process: string; pid: number; has_audio?: boolean }
 
-function FileSource({ onError }: { onError: (m: string) => void }) {
+function FileSource({ onError, profile }: { onError: (m: string) => void; profile: string }) {
   const [over, setOver] = useState(false);
   const [prog, setProg] = useState<number | null>(null);
   const [mode, setMode] = useState("fast");
@@ -16,7 +17,7 @@ function FileSource({ onError }: { onError: (m: string) => void }) {
     try {
       setProg(0);
       const up = await api.upload(f, setProg);
-      const r = await api.post("/api/sessions", { kind: "file", path: up.path, name: up.name, mode });
+      const r = await api.post("/api/sessions", { kind: "file", path: up.path, name: up.name, mode, profile: profile || undefined });
       go(`s/${r.id}`);
     } catch (e: any) {
       setProg(null);
@@ -41,14 +42,14 @@ function FileSource({ onError }: { onError: (m: string) => void }) {
   );
 }
 
-function UrlSource({ onError }: { onError: (m: string) => void }) {
+function UrlSource({ onError, profile }: { onError: (m: string) => void; profile: string }) {
   const [u, setU] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await api.post("/api/sessions", { kind: "url", url: u.trim() });
+      const r = await api.post("/api/sessions", { kind: "url", url: u.trim(), profile: profile || undefined });
       go(`s/${r.id}`);
     } catch (err: any) {
       onError(err.message);
@@ -68,7 +69,7 @@ function UrlSource({ onError }: { onError: (m: string) => void }) {
   );
 }
 
-function WebcamSource({ onError }: { onError: (m: string) => void }) {
+function WebcamSource({ onError, profile }: { onError: (m: string) => void; profile: string }) {
   const [cams, setCams] = useState<MediaDeviceInfo[]>([]);
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
   const [cam, setCam] = useState("");
@@ -90,7 +91,7 @@ function WebcamSource({ onError }: { onError: (m: string) => void }) {
       const s = await openCamera(cam || undefined, mic || undefined);
       await load();
       const p = await publish(s, { name: `Webcam ${new Date().toLocaleString()}`, source: "webcam",
-        device: s.getVideoTracks()[0]?.label });
+        device: s.getVideoTracks()[0]?.label, profile: profile || undefined });
       localStreams.set(p.session, s);
       go(`s/${p.session}`);
     } catch (e: any) {
@@ -121,14 +122,14 @@ function WebcamSource({ onError }: { onError: (m: string) => void }) {
   );
 }
 
-function WindowSource({ onError }: { onError: (m: string) => void }) {
+function WindowSource({ onError, profile }: { onError: (m: string) => void; profile: string }) {
   const [wins, setWins] = useState<Win[] | null>(null);
   const [audio, setAudio] = useState(true);
   const list = () => api.get("/api/windows").then(setWins).catch((e) => onError(e.message));
   const pick = async (w: Win) => {
     try {
       const r = await api.post("/api/sessions", { kind: "window", hwnd: w.hwnd, title: w.title, pid: w.pid,
-        process: w.process, audio });
+        process: w.process, audio, profile: profile || undefined });
       go(`s/${r.id}`);
     } catch (e: any) {
       onError(e.message);
@@ -209,15 +210,18 @@ export function Home() {
     api.get("/api/sessions").then((r) => setRecent(r.slice(0, 5))).catch(() => undefined);
   }, []);
   const err = (m: string) => toast.show(m, true);
+  const [profile, setProfile] = useState(() => { try { return localStorage.getItem("radarProfile") || ""; } catch { return ""; } });
+  const pick = (v: string) => { setProfile(v); try { localStorage.setItem("radarProfile", v); } catch { /* niente */ } };
   return (
     <div>
       <h1 className="h-page">What should Argus watch?</h1>
       <p className="lede">Face, gaze, voice and words, measured together against the person's own baseline. Every flag comes with its reasons.</p>
+      <PersonPicker value={profile} onChange={pick} />
       <div className="sources">
-        <FileSource onError={err} />
-        <UrlSource onError={err} />
-        <WebcamSource onError={err} />
-        <WindowSource onError={err} />
+        <FileSource onError={err} profile={profile} />
+        <UrlSource onError={err} profile={profile} />
+        <WebcamSource onError={err} profile={profile} />
+        <WindowSource onError={err} profile={profile} />
         <PhoneSource />
         <MeetingSource />
       </div>

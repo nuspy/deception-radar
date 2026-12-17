@@ -70,6 +70,8 @@ export interface MicroEvt {
   dur: number;
 }
 
+export type HumanKey = "truthful" | "lie" | "invented" | "unconvinced" | "uninformed";
+
 export interface Claim {
   id: number;
   seg: number;
@@ -94,6 +96,8 @@ export interface Claim {
   external_check?: ExternalCheck;
   note?: string;
   judgement?: "confirm" | "dismiss" | "review" | null;
+  /** la percezione di chi rivede, 0-100 per voce (null = non data) */
+  human?: Partial<Record<HumanKey, number | null>> & { at?: number };
   contribs?: Contrib[];
   features?: Record<string, number>;
   details?: Record<string, unknown>;

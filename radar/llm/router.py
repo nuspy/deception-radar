@@ -112,6 +112,51 @@ def complete(func: str, system: str, prompt: str, *, max_tokens: int = 600, cont
     return strip_thinking(text), route_info
 
 
+def complete_vision(func: str, system: str, prompt: str, images_b64: list[str], *, max_tokens: int = 600,
+                    context: str | None = None) -> tuple[str, dict]:
+    """Come `complete`, con immagini JPEG (base64). Strade: fornitore diretto OpenAI-compatibile o
+    Anthropic, oppure harness con API in stile OpenAI. Un harness A2A riceve solo il testo."""
+    r = routing.route(func)
+    imgs_oa = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b}"}} for b in images_b64]
+    if r.get("mode") == "harness":
+        h = routing.harness(r.get("harness"))
+        if h is None:
+            raise NotConfigured(f"{func}: harness non configurato")
+        if h.get("protocol") != "openai":
+            return harness.ask(h["id"], system, prompt + "\n(Frames not available through this route.)",
+                               context=context), {"mode": "harness", "harness": h["id"], "images": 0}
+        msgs = [{"role": "system", "content": system}, {"role": "user", "content": [{"type": "text", "text": prompt}, *imgs_oa]}]
+        return harness.openai_chat(h, msgs, context=context, max_tokens=max_tokens), {"mode": "harness", "harness": h["id"]}
+    reg = registry()
+    prov = reg.provider_for(func)
+    if prov is None:
+        raise NotConfigured(f"{func}: nessun fornitore assegnato")
+    from llmswitch import TYPES
+    api = TYPES.get(prov.get("type") or "", {}).get("api")
+    ep = reg.endpoint_for(func, carica=False)
+    if not ep or api in ("cli", "systemone"):
+        raise NotConfigured(f"{func}: serve un fornitore con API che accetti immagini")
+    base, key, model = ep
+    info = {"mode": "direct", "provider": prov.get("id"), "model": model}
+    if api == "anthropic":
+        content = [*({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b}} for b in images_b64),
+                   {"type": "text", "text": prompt}]
+        resp = requests.post(base.rstrip("/") + "/messages", timeout=300, headers={
+            "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+            json={"model": model, "max_tokens": max_tokens, "system": system, "messages": [{"role": "user", "content": content}]})
+        if resp.status_code >= 400:
+            raise RuntimeError(f"{resp.status_code}: {resp.text[:300]}")
+        return "".join(c.get("text", "") for c in resp.json().get("content", [])), info
+    headers = reg.headers_for(func) or ({"Authorization": f"Bearer {key}"} if key else {})
+    body = {"model": model, "max_tokens": max_tokens, "temperature": 0.2,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": [{"type": "text", "text": prompt}, *imgs_oa]}]}
+    resp = requests.post(base.rstrip("/") + "/chat/completions", json=body, timeout=300,
+                         headers={"Content-Type": "application/json", **headers})
+    if resp.status_code >= 400:
+        raise RuntimeError(f"{resp.status_code}: {resp.text[:300]}")
+    return strip_thinking(resp.json()["choices"][0]["message"].get("content") or ""), info
+
+
 def typed(func: str, state, questions: dict) -> dict:
     """Domande tipizzate (Jev): {id: risposta}."""
     from llmswitch import systemone

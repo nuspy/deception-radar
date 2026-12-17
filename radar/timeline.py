@@ -26,16 +26,17 @@ from .video.mesh import encode_many
 
 FIELDS_CLAIM = ("id", "seg", "spk", "start", "end", "text", "status", "role", "verdict", "rows", "zones",
                 "explanation", "explanation_llm", "explanation_detail", "progress", "latency", "in_baseline", "llm", "micro",
-                "external_check", "note", "judgement", "contribs", "features", "details")
+                "external_check", "note", "judgement", "human", "contribs", "features", "details")
 
 
 def _frames(log: FaceLog, subject: int) -> dict:
+    """Fotogrammi con il soggetto; `total` sono tutti quelli ricevuti, anche senza volto."""
     S = log.series(subject) if subject is not None and subject >= 0 else None
     if S is None or len(S["t"]) == 0:
-        return {"t": [], "pts": "", "bbox": "", "n": 0}
+        return {"t": [], "pts": "", "bbox": "", "n": 0, "total": len(log)}
     bbox = np.clip(S["bbox"] * 10000, -32000, 32000).astype("<i2")
     return {"t": [round(float(x), 3) for x in S["t"]], "pts": encode_many(S["lm"]),
-            "bbox": base64.b64encode(bbox.tobytes()).decode("ascii"), "n": int(len(S["t"]))}
+            "bbox": base64.b64encode(bbox.tobytes()).decode("ascii"), "n": int(len(S["t"])), "total": len(log)}
 
 
 def _claim(c: dict) -> dict:

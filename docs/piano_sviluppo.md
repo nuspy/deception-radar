@@ -514,6 +514,29 @@ tutte le app di videochiamata sul PC.
 
 Nessuna. Si può partire dalla fase 0.
 
+## 12-bis. Stato della realizzazione (17/12/2026)
+
+Fatto e provato sull'applicazione avviata:
+- fasi 1-3: file e link, dal vivo con webcam, GUI, indice delle evidenze, le tre uscite, riscontro in rete;
+- fase 4: cattura della finestra con l'audio della sola app (`connectors/audiocap`);
+- fase 8 in parte: contraddizioni e linguaggio con LLM, giudizi tipizzati (Jev), battito (rPPG),
+  secondo parere visivo (livello 3), profili delle persone con pesi personali.
+
+Scritto ma non ancora provato dal vero: estensione del browser su una chiamata, app Flutter sul
+telefono, Zoom RTMS (servono credenziali e un'app approvata), bot Attendee (serve Attendee acceso),
+compilazione iOS (serve un Mac).
+
+Differenze rispetto al piano:
+- I segnali per fotogramma si salvano in `frames.npz` (non parquet: pyarrow non c'è).
+- WavLM non era nella cache (cartella vuota): scaricato (380 MB). Aggiunto SFace (37 MB) per
+  riconoscere la stessa persona tra un'inquadratura e l'altra.
+- Il livello 2 «addestrato su dataset pubblici» non è stato fatto: DOLOS e gli altri richiedono una
+  richiesta d'accesso. Al suo posto i pesi personali dei profili, con le etichette dell'utente.
+- App del telefono: guscio Flutter che serve la pagina mobile da 127.0.0.1 (fotocamera nel WebView);
+  Argus Lite gira in quella pagina con MediaPipe per il web.
+- Riscontro in rete: aggiunta la regola delle fonti indipendenti (decisa dall'utente) e l'esito
+  «only aligned sources».
+
 ## 13. Fonti consultate
 
 - Zoom Realtime Media Streams: https://developers.zoom.us/docs/rtms/sdk/ · https://github.com/zoom/rtms ·

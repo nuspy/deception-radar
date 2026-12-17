@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "Deception Radar",
+  "short_name": "Argus",
+  "version": "1.0.0",
+  "description": "Sends one call participant's video and the call audio to the Deception Radar engine on your PC and shows the analysis beside the call.",
+  "minimum_chrome_version": "116",
+  "permissions": ["sidePanel", "tabCapture", "offscreen", "storage", "activeTab", "tabs"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "http://*/*",
+    "https://meet.google.com/*",
+    "https://teams.microsoft.com/*",
+    "https://teams.live.com/*",
+    "https://*.zoom.us/*",
+    "https://app.zoom.us/*",
+    "https://*.webex.com/*",
+    "https://meet.jit.si/*",
+    "https://*.whereby.com/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "action": {
+    "default_title": "Deception Radar",
+    "default_icon": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://meet.google.com/*",
+        "https://teams.microsoft.com/*",
+        "https://teams.live.com/*",
+        "https://*.zoom.us/*",
+        "https://app.zoom.us/*",
+        "https://*.webex.com/*",
+        "https://meet.jit.si/*",
+        "https://*.whereby.com/*",
+        "http://127.0.0.1/fakecall/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}

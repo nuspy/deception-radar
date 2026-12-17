@@ -14,6 +14,7 @@ Ogni cosa prodotta diventa un evento (`on_event`) e finisce nella sessione su di
 """
 from __future__ import annotations
 
+import base64
 import itertools
 import logging
 import queue
@@ -22,6 +23,7 @@ import time
 from collections import defaultdict, deque
 from dataclasses import replace
 
+import cv2
 import numpy as np
 import soundfile as sf
 
@@ -121,6 +123,7 @@ class Analyzer:
         self._last_partial = 0.0
         self._partial_pending = False
         self._micro_last = 0.0
+        self._thumb_last = -1.0
         self._last_verdict: dict | None = None
 
         self.video_t = 0.0
@@ -130,6 +133,9 @@ class Analyzer:
         self.ended = False
         self._stt_done = False
         self._final_pass = False
+        # profilo della persona: linea di base pregressa e pesi personali (radar/profiles.py)
+        self.profile_id: str | None = None
+        self._identity_saved: dict | None = None
         self.done = threading.Event()
         self.stages = {k: _Stage() for k, _ in STAGES}
         self.started = time.time()
@@ -288,6 +294,15 @@ class Analyzer:
             if t - self._micro_last >= 0.5:
                 self._micro_last = t
                 self._live_face_events(t)
+            if self.live and t - self._thumb_last >= 0.2:
+                # miniatura per le GUI che non hanno il flusso (finestre, telefono, estensione)
+                self._thumb_last = t
+                h, w = rgb.shape[:2]
+                sc = min(1.0, 640 / max(w, 1))
+                small = cv2.resize(rgb, (int(w * sc), int(h * sc))) if sc < 1 else rgb
+                ok, buf = cv2.imencode(".jpg", cv2.cvtColor(small, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 70])
+                if ok:
+                    self.emit({"type": "thumb", "t": round(t, 3), "jpg": base64.b64encode(buf.tobytes()).decode("ascii")})
             self._wake.set()
         self.video_t = float("inf")
         self._wake.set()
@@ -452,8 +467,11 @@ class Analyzer:
         while True:
             self._wake.wait(0.15)
             self._wake.clear()
-            T = min(self.video_t if self.has_video else float("inf"),
-                    self.audio_t if self.has_audio else float("inf"))
+            vt = self.video_t if self.has_video else float("inf")
+            # dal vivo il video può fermarsi (finestra immobile, bot solo audio): non si aspetta oltre 4 s
+            if self.live and self.audio_t != float("inf") and self.audio_t - vt > 4.0:
+                vt = self.audio_t
+            T = min(vt, self.audio_t if self.has_audio else float("inf"))
             finished = self._stt_done
             pending = [c for c in self.claims if c["status"] == "pending"]
             for c in pending:
@@ -735,6 +753,10 @@ class Analyzer:
             self.save()
         except Exception:  # noqa: BLE001
             log.exception("salvataggio della sessione")
+        try:
+            self._profile_after()
+        except Exception:  # noqa: BLE001
+            log.exception("profilo della persona")
         for s in self.stages.values():
             if s.state == "running":
                 s.state = "done"
@@ -748,9 +770,42 @@ class Analyzer:
         self.emit({"type": "done", "duration": self.duration()})
         self.done.set()
 
+    def use_profile(self, profile_id: str | None) -> None:
+        """Parte dalla linea di base e dai pesi personali di un profilo (se c'è)."""
+        self.profile_id = profile_id
+        self.baseline = Baseline()
+        self.scorer.signal_mult = {}
+        if not profile_id:
+            return
+        from . import profiles
+        p = profiles.load(profile_id)
+        if p is None:
+            self.profile_id = None
+            return
+        profiles.seed_baseline(p, self.baseline, exclude_session=self.session.id)
+        if p.get("weights", {}).get("active"):
+            self.scorer.signal_mult = dict(p["weights"].get("mult") or {})
+
+    def _profile_after(self) -> None:
+        """A sessione chiusa: si aggiorna il profilo scelto, oppure se ne suggerisce uno somigliante."""
+        from . import profiles
+        if self.profile_id:
+            p = profiles.load(self.profile_id)
+            if p is not None:
+                if self.session.id not in p["sessions"]:
+                    p["sessions"].append(self.session.id)
+                    profiles.save(p)
+                profiles.recompute(self.profile_id)
+                self.session.set(profile=self.profile_id)
+            return
+        sug = profiles.match(self.identity())
+        if sug:
+            self.session.set(profile_suggestion=sug)
+            self.emit({"type": "profile_suggestion", **sug})
+
     def rescore_all(self) -> None:
         """Ricalcola tutte le frasi: cambio di soggetto, base su tutta la sessione, fine del file."""
-        self.baseline = Baseline()
+        self.use_profile(self.profile_id)
         self._gbase = self._mscale = None
         self._base_end = None
         self._last_verdict = None
@@ -802,8 +857,28 @@ class Analyzer:
         })
         s.write_json("evidence.json", self.evidence())
 
+    def identity(self) -> dict:
+        """Impronte del soggetto (volto SFace, voce WavLM): servono ai profili delle persone."""
+        out: dict = {"face": None, "voice": None}
+        subj = self.subject()
+        if self.face is not None and 0 <= subj < len(self.face.persons):
+            e = self.face.persons[subj].emb
+            if e is not None:
+                out["face"] = [round(float(x), 5) for x in e]
+        voices = [np.asarray(c) for k, c in enumerate(self.clusters.centroids)
+                  if np.asarray(c).size > 1 and self.is_subject_speaker(k)]
+        if voices:
+            v = np.mean(voices, axis=0)
+            v = v / (np.linalg.norm(v) + 1e-9)
+            out["voice"] = [round(float(x), 5) for x in v]
+        return out
+
     def evidence(self) -> dict:
+        ident = self.identity()
+        if ident["face"] is None and ident["voice"] is None and self._identity_saved:
+            ident = self._identity_saved
         return {
+            "identity": ident, "profile": self.profile_id,
             "claims": [self.claim_full(c) for c in self.claims],
             "micro": self.micro, "blinks": self.blinks, "heads": self.heads,
             "pcurve": self.pcurve, "baseline": self.baseline.to_json(),
@@ -814,7 +889,7 @@ class Analyzer:
     def claim_public(self, c: dict) -> dict:
         keys = ("id", "seg", "spk", "start", "end", "text", "status", "role", "verdict", "rows", "zones",
                 "explanation", "explanation_llm", "explanation_detail", "progress", "latency", "in_baseline",
-                "llm", "micro", "external_check", "note", "judgement")
+                "llm", "micro", "external_check", "note", "judgement", "human")
         return {k: c.get(k) for k in keys if k in c}
 
     def claim_full(self, c: dict) -> dict:

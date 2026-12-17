@@ -8,6 +8,9 @@ sessions/
 e2e/results/
 ui/node_modules/
 ui/dist/
+ui/dist-report/
+ui/dist-mobile/
+mobile/assets/web/
 connectors/extension/dist/
 connectors/audiocap/bin/
 connectors/audiocap/obj/

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deception Radar</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon48.png" alt="" width="28" height="28">
+    <div><b>Deception Radar</b><br><small>ARGUS 1.0 · VIDEO + VOICE</small></div>
+  </header>
+  <section id="setup">
+    <p id="engine-state" role="status">Checking the engine…</p>
+    <details>
+      <summary>Engine address</summary>
+      <label for="engine">Address of Deception Radar on your PC</label>
+      <input id="engine" type="url" placeholder="http://127.0.0.1:7340">
+      <button id="save">Save</button>
+    </details>
+    <h2>Who should Argus watch?</h2>
+    <p class="muted">Video tiles found on this call. Pick one participant: their video and the call audio go to Argus.</p>
+    <div id="tiles" class="tiles"></div>
+    <button id="refresh" class="ghost">Find participants again</button>
+    <p id="error" class="error" role="alert"></p>
+  </section>
+  <section id="live" hidden>
+    <div class="bar">
+      <span class="dot"></span><span id="who">Live</span>
+      <button id="stop" class="danger">Stop</button>
+    </div>
+    <iframe id="view" title="Argus analysis"></iframe>
+  </section>
+  <footer>Not evidence: an automated system pointing at moments worth a human look. Individual communication traits are subjective and not universal; this system must be considered unreliable.</footer>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

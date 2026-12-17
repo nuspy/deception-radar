@@ -28,6 +28,8 @@ FUNCTIONS = {
                   "help": "Judges the sources found online against the claim."},
     "giudizio_tipizzato": {"label": "Typed judgement (Jev)", "live": True,
                            "help": "Calibrated yes/no and scores on a short excerpt (TypeSafe Jev)."},
+    "secondo_parere": {"label": "Second opinion (vision)", "live": False,
+                       "help": "A vision model looks at three frames of each flagged claim with its measurements."},
 }
 
 DEFAULT = {

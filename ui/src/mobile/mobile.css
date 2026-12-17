@@ -1,0 +1,5 @@
+.m-home { display: flex; flex-direction: column; gap: 14px; }
+.m-card { display: flex; flex-direction: column; gap: 8px; }
+.m-card h2 { font: 700 1.05rem/1.2 var(--f-display); font-stretch: 108%; }
+.m-card p { margin: 0; }
+.judge .btn[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); }

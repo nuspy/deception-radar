@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Console, type ConsoleHandle } from "../components/Console";
 import { Evidence, Processes, Transcript } from "../components/Evidence";
 import { Outputs } from "../components/Outputs";
+import { ProfileControl } from "../components/ProfileControl";
 import { useSession } from "../useSession";
 import { api } from "../api";
 import { localStreams } from "../webrtc";
@@ -80,6 +81,7 @@ export function Analysis({ sid }: { sid: string }) {
             </select>
           </label>
         )}
+        <ProfileControl sid={sid} running={conn.running} onToast={toast.show} />
         {conn.running && <button className="btn danger small" onClick={stop}>Stop</button>}
         {!conn.running && <button className="btn small ghost" onClick={() => go("sessions")}>All sessions</button>}
       </div>
