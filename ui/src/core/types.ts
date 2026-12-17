@@ -118,6 +118,22 @@ export interface Claim {
   context_set?: string | null;
   /** fuga a metà frase: la finestra di 3 s con l'indice più alto, se supera quello della frase intera */
   peak?: { start: number; end: number; p: number };
+  /** lettura labiale (radar/lipread): testo dalle labbra del soggetto, mai nell'indice */
+  lipread?: { text: string; lang: string; wer: number; coverage: number; heard?: string; spans?: [number, number][] };
+  lip_match?: { score: number; usual?: number; mismatch?: boolean };
+  lip_speaker?: { person: number; scores: Record<string, number>; margin: number };
+  /** frase senza audio: il testo viene solo dalle labbra */
+  lipread_only?: boolean;
+}
+
+/** Una persona inquadrata che parla fuori microfono, letta dalle labbra. */
+export interface OffMic {
+  p: number;
+  start: number;
+  end: number;
+  text: string;
+  bbox: number[];
+  lang: string;
 }
 
 export interface Meta {
@@ -152,6 +168,7 @@ export interface TimelineJSON {
   claims: Claim[];
   micro: MicroEvt[];
   others?: OtherFace[];
+  offmic?: OffMic[];
   blinks: { start: number; end: number; peak: number }[];
   pcurve: [number, number][];
   live: boolean;

@@ -153,6 +153,32 @@ Unzip `deception-radar-extension.zip` from the release, or use `connectors/exten
 in Chrome or Edge (*Extensions → Developer mode → Load unpacked*). In Meet, Teams, Zoom web, Webex,
 Jitsi or Whereby, pick a participant: the radar opens in the side panel.
 
+### Lip reading (optional)
+
+Third-party research models read the lips of each face: **Auto-AVSR** for English (about 19 words in
+100 wrong on its benchmark) and **KAIST** models for Italian, Spanish, French and Portuguese (about
+46–58 in 100 wrong). Their licenses allow only research, private study and non-commercial use, so they
+are not part of this repository: install them separately, after reading their terms:
+
+```powershell
+python tools/install_lipreading.py --accept-terms --lang en,it,es,fr,pt
+```
+
+Then, in **Verify & export → Read lips** (or `python -m radar lipread <session>`), four uses, all
+outside the index:
+
+- **Lips against voice**: what the lips say beside what was heard, and a note where they disagree far
+  more than usual in that video (dubbing, editing, another person speaking).
+- **Who is speaking**: with several faces, the face whose lips say the words heard; only that face
+  counts for the claim.
+- **Off-mic**: other people in view whose lips move while they are not heard: their words as a caption
+  above their face.
+- **No sound**: where the subject's lips move and nothing was heard, the words become a claim marked
+  *lip-read*, judged on the face.
+
+The **Lip reading** page reads one person over the whole video (or a range), stretch by stretch,
+beside the video, with subtitles (.srt) and text to download.
+
 ### LLMs (optional)
 
 Without an LLM the radar works fully (the index never uses one). In **Settings → Routing** each

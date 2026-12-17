@@ -262,7 +262,8 @@ def _on_job(sid: str):
 
     def fn(j) -> None:
         manager.broadcast(sid, {"type": "job", "job": j.json()})
-        if j.kind in ("reanalyze", "plausibility") and j.state == "done" and j.finished and not sent:
+        if j.kind in ("reanalyze", "plausibility", "lipreading", "lipread-person") and j.state == "done" \
+                and j.finished and not sent:
             sent.append(True)
             snap = tl.from_session(_session(sid))
             manager.broadcast(sid, {"type": "snapshot", "timeline": snap, "running": False, "phase": "done"})
@@ -326,6 +327,94 @@ async def factcheck(sid: str, request: Request):
                                                                    mode=d.get("mode"), harness_id=d.get("harness")),
                      on_change=lambda j: manager.broadcast(sid, {"type": "job", "job": j.json()}))
     return {"job": job.id}
+
+
+@app.get("/api/lipreading")
+def lipreading_models():
+    """I modelli di lettura labiale installati (radar/lipread), per lingua."""
+    from ..lipread import MODELS, installed
+    have = installed()
+    return {"installed": {k: {"label": v["label"], "wer": v["wer"]} for k, v in have.items()},
+            "available": {k: {"label": v["label"], "wer": v["wer"]} for k, v in MODELS.items()}}
+
+
+@app.post("/api/sessions/{sid}/lipreading")
+async def lipreading(sid: str, request: Request):
+    """Lettura labiale sulla sessione: testo dalle labbra, coincidenza con la voce, chi parla, fuori microfono,
+    tratti senza audio. Tutto fuori indice."""
+    d = await request.json() if int(request.headers.get("content-length") or 0) else {}
+    s = _session(sid)
+    if manager.get(sid):
+        raise HTTPException(409, "session is still running")
+    from ..lipread import installed
+    if not installed():
+        raise HTTPException(400, "no lip reading model installed: run tools/install_lipreading.py")
+    from ..lipread.session import run_lipreading
+    job = jobs.start("lipreading", sid, d, lambda j: run_lipreading(s, j, uses=d.get("uses"), lang=d.get("lang")),
+                     on_change=_on_job(sid))
+    return {"job": job.id}
+
+
+@app.post("/api/sessions/{sid}/lipread-person")
+async def lipread_person(sid: str, request: Request):
+    """Pagina «Lip reading»: le labbra di una persona, tratto per tratto."""
+    d = await request.json()
+    s = _session(sid)
+    if manager.get(sid):
+        raise HTTPException(409, "session is still running")
+    from ..lipread.session import run_person
+    pid = int(d["person"])
+    job = jobs.start("lipread-person", sid, d, lambda j: run_person(
+        s, j, pid, d.get("start"), d.get("end"), d.get("lang")), on_change=_on_job(sid))
+    return {"job": job.id}
+
+
+@app.get("/api/sessions/{sid}/lipread/{pid}")
+def lipread_result(sid: str, pid: int):
+    s = _session(sid)
+    d = s.read_json(f"lipread_p{pid}.json", None)
+    if d is None:
+        raise HTTPException(404, "no lip reading for this person yet")
+    return d
+
+
+@app.get("/api/sessions/{sid}/persons/{pid}/face.jpg")
+def person_face(sid: str, pid: int):
+    """Il volto di una persona: il fotogramma in cui è più grande, ritagliato con un po' di margine."""
+    s = _session(sid)
+    cache = s.path(f"face_p{pid}.jpg")
+    if cache.is_file():
+        return FileResponse(cache, media_type="image/jpeg")
+    from ..store import FaceLog
+    log_ = FaceLog.load(s.path("frames.npz")) if s.path("frames.npz").is_file() else None
+    media = tl.media_path(s)
+    if log_ is None or media is None:
+        raise HTTPException(404, "no video")
+    S = log_.series(pid)
+    if not len(S["t"]):
+        raise HTTPException(404, "no such person")
+    size = (S["bbox"][:, 2] - S["bbox"][:, 0]) * (S["bbox"][:, 3] - S["bbox"][:, 1])
+    i = int(np.argmax(size))
+    t, bb = float(S["t"][i]), S["bbox"][i]
+    import av
+    import cv2
+    with av.open(str(media)) as c:
+        st = c.streams.video[0]
+        c.seek(int(max(0.0, t - 0.5) / st.time_base), stream=st, backward=True)
+        img = None
+        for fr in c.decode(st):
+            img = fr.to_ndarray(format="bgr24")
+            if fr.pts is not None and float(fr.pts * st.time_base) >= t:
+                break
+    if img is None:
+        raise HTTPException(404, "frame not found")
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = bb[0] * w, bb[1] * h, bb[2] * w, bb[3] * h
+    m = 0.25 * max(x1 - x0, y1 - y0)
+    crop = img[max(0, int(y0 - m)):min(h, int(y1 + m)), max(0, int(x0 - m)):min(w, int(x1 + m))]
+    crop = cv2.resize(crop, (160, int(160 * crop.shape[0] / max(1, crop.shape[1]))))
+    cv2.imwrite(str(cache), crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    return FileResponse(cache, media_type="image/jpeg")
 
 
 @app.post("/api/sessions/{sid}/plausibility")

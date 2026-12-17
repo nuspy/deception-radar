@@ -318,3 +318,26 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--cyan); }
 .plaus-parts { margin: 6px 0 0; padding-left: 18px; font-size: 0.88rem; }
 .plaus-parts li { margin: 2px 0; }
 
+
+/* lettura labiale */
+.lip-uses { display: grid; gap: 8px; margin: 10px 0 14px; }
+.lip-uses .check { align-items: flex-start; }
+.lips-setup { display: grid; gap: 12px; }
+.lips-persons { display: flex; flex-wrap: wrap; gap: 10px; }
+.lips-person { display: grid; gap: 6px; justify-items: center; padding: 8px; min-width: 112px; min-height: 48px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; color: var(--text); cursor: pointer; font-size: 0.8rem; }
+.lips-person img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; background: var(--ink); }
+.lips-person[aria-checked="true"] { border-color: var(--cyan); box-shadow: 0 0 0 2px var(--cyan) inset; }
+.lips-range { flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.lips-range .field { flex: 1 1 140px; margin: 0; }
+.label-like { display: block; font: 600 0.72rem/1.2 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.lips-result { display: grid; gap: 16px; margin-top: 16px; }
+.lips-result video { width: 100%; max-height: 56vh; background: #000; border-radius: 10px; }
+.lips-segs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lips-seg { display: grid; gap: 4px; width: 100%; text-align: left; padding: 10px 12px; min-height: 48px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; color: var(--text); cursor: pointer; font: inherit; }
+.lips-seg:hover, .lips-seg:focus-visible { border-color: var(--cyan); }
+.lips-text { font-size: 1.02rem; }
+.lips-heard { font-size: 0.85rem; }
+@media (min-width: 1100px) { .lips-result { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; } }
+.lip-box .lip-line { display: grid; grid-template-columns: 64px 1fr; gap: 8px; font-size: 0.92rem; margin: 2px 0; }
+.tag-lip { background: rgba(111, 230, 255, 0.14); color: var(--cyan); }
+.tag-mismatch { background: rgba(255, 159, 67, 0.16); color: var(--amber); }

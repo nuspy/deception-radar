@@ -34,6 +34,10 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--claims", help="id delle affermazioni, separati da virgole")
     pl = sub.add_parser("plausibility")
     pl.add_argument("session")
+    lr = sub.add_parser("lipread")
+    lr.add_argument("session")
+    lr.add_argument("--uses", default="voice,speaker,offmic,silent", help="voice, speaker, offmic, silent")
+    lr.add_argument("--lang", default=None, help="model language (default: the session's language)")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -72,7 +76,11 @@ def main(argv: list[str] | None = None) -> int:
     def printer(j):
         print(f"\r{j.state} {j.progress * 100:5.1f}% {j.message[:80]:80s}", end="", flush=True)
 
-    if args.cmd == "plausibility":
+    if args.cmd == "lipread":
+        from .lipread.session import run_lipreading
+        j = jobs.start("lipreading", sess.id, {}, lambda jb: run_lipreading(
+            sess, jb, uses=[u.strip() for u in args.uses.split(",")], lang=args.lang), printer)
+    elif args.cmd == "plausibility":
         from .plausibility_job import run_plausibility
         j = jobs.start("plausibility", sess.id, {}, lambda jb: run_plausibility(sess, jb), printer)
     elif args.cmd == "export":

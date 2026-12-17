@@ -16,6 +16,17 @@ Models (downloaded, not in the repository)
   https://huggingface.co/microsoft/wavlm-base-plus-sv
 - Silero VAD (bundled in the silero-vad package) .......................... MIT
 
+Lip reading (optional, installed separately by tools/install_lipreading.py into third_party/)
+-------------------------------------------------------------------------------------------
+- Visual Speech Recognition for Multiple Languages / Auto-AVSR code and English model
+  (Imperial College London) ............ research / non-commercial, see its LICENSE
+  https://github.com/mpc001/Visual_Speech_Recognition_for_Multiple_Languages
+- Visual Speech Recognition for Languages with Limited Labeled Data, Italian, Spanish,
+  French and Portuguese models (KAIST) ......................... see its repository
+  https://github.com/JeongHun0716/Visual-Speech-Recognition-for-Low-Resource-Languages
+- Training data with their own terms: LRS3, mTEDx, VoxCeleb2, AVSpeech
+- hydra-core (MIT), scikit-image (BSD-3-Clause), six (MIT)
+
 Python packages
 ---------------
 - mediapipe ................................................................ Apache-2.0

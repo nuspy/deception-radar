@@ -1,6 +1,6 @@
 // Il timeline lato client: l'istantanea del motore più gli eventi dal vivo.
 import { K } from "./mesh";
-import type { Claim, LiveRun, MicroEvt, OtherFace, Process, TimelineJSON, Word } from "./types";
+import type { Claim, LiveRun, MicroEvt, OffMic, OtherFace, Process, TimelineJSON, Word } from "./types";
 
 export function b64bytes(b64: string): Uint8Array {
   if (!b64) return new Uint8Array(0);
@@ -41,6 +41,8 @@ export class Timeline {
   micro: MicroEvt[] = [];
   /** altre persone inquadrate: riquadro ed emozione ogni mezzo secondo (fuori indice) */
   others: OtherFace[] = [];
+  /** chi parla fuori microfono, letto dalle labbra (fuori indice) */
+  offmic: OffMic[] = [];
   blinks: TimelineJSON["blinks"] = [];
   pcurve: [number, number][] = [];
   live = false;
@@ -80,6 +82,7 @@ export class Timeline {
     this.claims = j.claims.slice();
     this.micro = j.micro.slice();
     this.others = (j.others ?? []).slice();
+    this.offmic = (j.offmic ?? []).slice();
     this.blinks = j.blinks.slice();
     this.pcurve = j.pcurve.slice();
     this.live = j.live;

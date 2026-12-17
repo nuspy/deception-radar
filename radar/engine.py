@@ -92,6 +92,8 @@ class Analyzer:
         self.baseline = Baseline()
         self.wbase = Baseline()
         self.log = FaceLog()
+        # altre persone che parlano fuori microfono, lette dalle labbra (radar/lipread)
+        self.offmic: list[dict] = []
         self.face: FaceAnalyzer | None = None
         self.vad = StreamingVAD()
         self.clusters = SpeakerClusters()
@@ -575,6 +577,13 @@ class Analyzer:
         others = [p for p, n in seen.items() if p != subj and n / total >= 0.3]
         if not others:
             return True, ""
+        # la lettura labiale (radar/lipread) ha confrontato le labbra di ogni volto con le parole sentite
+        for c in self.claims:
+            ls = c.get("lip_speaker")
+            if ls and c["start"] - 0.05 <= a and b <= c["end"] + 0.05 and ls.get("margin", 0) >= 0.1:
+                if ls["person"] == subj:
+                    return True, ""
+                return False, "another face is saying these words (lip reading): voice only"
 
         def lips(p: int) -> float:
             S = self.log.series(p, a, b)
@@ -674,7 +683,7 @@ class Analyzer:
     def finalize_claim(self, c: dict) -> None:
         t0 = time.perf_counter()
         subj = self.subject()
-        seg = self.segments[c["seg"]] if c["seg"] < len(self.segments) else None
+        seg = self.segments[c["seg"]] if 0 <= c["seg"] < len(self.segments) else None
         if seg is not None and self.has_video:
             self._vote_speaker(seg, subj)
         if not self.is_subject_speaker(c["spk"]):
@@ -1079,7 +1088,7 @@ class Analyzer:
         return {
             "identity": ident, "profile": self.profile_id,
             "claims": [self.claim_full(c) for c in self.claims],
-            "micro": self.micro, "blinks": self.blinks, "heads": self.heads,
+            "micro": self.micro, "blinks": self.blinks, "heads": self.heads, "offmic": self.offmic,
             "pcurve": self.pcurve, "baseline": self.baseline.to_json(),
             "subject": self.subject(), "persons": {str(k): v for k, v in self.log.persons_seconds().items()},
             "thresholds": {"attention": self.st.attention_threshold, "lie": self.st.lie_threshold},
@@ -1088,7 +1097,8 @@ class Analyzer:
     def claim_public(self, c: dict) -> dict:
         keys = ("id", "seg", "spk", "start", "end", "text", "status", "role", "verdict", "rows", "zones",
                 "explanation", "explanation_llm", "explanation_detail", "progress", "latency", "in_baseline",
-                "llm", "micro", "external_check", "note", "judgement", "human", "context", "context_set", "peak")
+                "llm", "micro", "external_check", "note", "judgement", "human", "context", "context_set", "peak",
+                "lipread", "lip_match", "lip_speaker", "lipread_only")
         return {k: c.get(k) for k in keys if k in c}
 
     def claim_full(self, c: dict) -> dict:
