@@ -4,20 +4,30 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deception-radar"
-version = "0.1.0"
-description = "Deception Radar: analisi di video e audio insieme (volto, sguardo, voce, parole) con motore Argus."
+version = "1.0.0"
+description = "Deception Radar: video and voice analysed together (face, gaze, voice, rhythm) by the Argus engine, against each person's own baseline."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Andrea Taini" }]
 requires-python = ">=3.10"
-# L'ambiente .venv riusa i pacchetti del Python di sistema (--system-site-packages):
-# torch, mediapipe, openai-whisper, opencv, PyAV, aiortc, FastAPI sono già lì.
+# torch con CUDA si installa prima, dall'indice di PyTorch adatto alla scheda video (vedi README)
 dependencies = [
     "numpy", "scipy", "opencv-python", "av", "mediapipe", "openai-whisper", "torch",
-    "transformers", "onnxruntime", "praat-parselmouth", "silero-vad", "librosa",
+    "transformers", "onnxruntime", "praat-parselmouth", "librosa", "soundfile",
     "fastapi", "uvicorn", "websockets", "aiortc", "a2wsgi", "flask", "requests",
-    "ddgs", "lxml", "yt-dlp", "playwright", "windows-capture", "llmswitch",
+    "ddgs", "lxml", "yt-dlp[default]", "playwright",
+    "windows-capture; sys_platform == 'win32'",
+    "llmswitch @ git+https://github.com/nuspy/llmswitch",
 ]
+
+[project.optional-dependencies]
+test = ["pytest"]
 
 [project.scripts]
 deception-radar = "radar.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/nuspy/deception-radar"
 
 [tool.setuptools.packages.find]
 include = ["radar*"]
