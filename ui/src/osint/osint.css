@@ -72,7 +72,7 @@ details > summary { cursor: pointer; min-height: var(--tap); display: flex; alig
 .tool-form { display: grid; gap: 0 16px; grid-template-columns: 1fr; }
 @media (min-width: 760px) { .tool-form { grid-template-columns: 1fr 1fr; } }
 .tool-form > .wide { grid-column: 1 / -1; }
-input[type="datetime-local"], input[type="file"] { min-height: var(--tap); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: #081625; color: var(--text); width: 100%; font-size: 1rem; }
+input[type="datetime-local"], input[type="date"], input[type="file"] { min-height: var(--tap); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: #081625; color: var(--text); width: 100%; font-size: 1rem; }
 .file-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .file-list li { display: flex; gap: 8px; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
 .pieces { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
@@ -84,4 +84,8 @@ input[type="datetime-local"], input[type="file"] { min-height: var(--tap); paddi
 .piece-img { background: none; border: 0; padding: 0; cursor: pointer; min-width: var(--tap); }
 .piece-img:disabled { cursor: default; }
 .pair { display: flex; gap: 1px; }
+.query-row { margin-bottom: 8px; }
+.query-row input[type="number"] { width: 96px; }
+.query-row select:last-of-type { width: auto; }
+.mark { position: absolute; transform: translate(-50%, -50%); min-width: 22px; height: 22px; border-radius: 11px; background: var(--amber); color: #04131D; font: 700 0.75rem/22px var(--f-mono); text-align: center; pointer-events: none; }
 .pair img { max-width: 90px; }

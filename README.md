@@ -71,16 +71,27 @@ side-by-side video, clips, data package). Everything they say is a lead for a pe
 |---|---|
 | Shredded pages | Puts strips or confetti back together from a scan; you lock the pairs that read well and it solves the rest |
 | Damaged writing | Faded, stained, burnt or blurred text: enhanced versions, readings, optional guesses of a model in [brackets] |
-| Where & when | Sounds, mains hum, aircraft fly-by (Doppler) with flight tracks, shadows and sun, recorded weather, your observations, optional model hypotheses with web searches |
+| Where & when | Sounds, mains hum, several aircraft heard together (separated and playable), position and start time from two or more of them searched in the flights of the whole world (adsb.lol archive) or in your tracks, shadows and sun, recorded weather, your observations, optional model hypotheses with web searches |
 | Metadata | Device, time, place and software a photo or video declares |
 | Image provenance | Key frames for reverse search engines, matches with the material on this PC, differences between versions |
 | Media forensics | Noise, error level, copied areas, spectrum, optional neural detectors |
 | Signs & plates | Signs and number plates, confirmed across frames |
 | Face cross-reference | Finds the people of your reference photos in your videos; it does not search faces on the web |
 
+**Place from what is seen** (inside Where & when): the picture is segmented and searched for objects that help place
+it; a vision model (your choice, route “Location hypotheses”) may propose hypotheses and a map query; the query — an
+anchor such as a school, and what lies beyond it at rough distances — is searched on OpenStreetMap in every viewing
+direction, with a predicted view for the best candidates; four or more points marked on both picture and map give the
+camera position and an estimate of the floor. Candidates are leads: the map is incomplete (sheds and small buildings
+are often missing) and similar places are common.
+
+**Position from aircraft**: with three fly-bys and the time of day known within an hour, or six with no hint, the
+worldwide search found the right place in tests built on real flights (with simulated measurements). With three and
+no time, many places fit equally well.
+
 Sound recognition (about 350 MB) and the neural detectors (about 1 GB) are downloaded from Hugging Face the first
 time you tick them. Optional network calls, only when ticked: open-meteo.com (weather), web search (model
-hypotheses). The LLM routes “Location hypotheses” and “Damaged writing” are in Settings.
+hypotheses), the adsb.lol flight archive (position from aircraft, about 3 GB per day). The LLM routes “Location hypotheses” and “Damaged writing” are in Settings.
 
 The automatic order of shredded strips is a starting point: many cuts fall between letters and leave no clue, so
 expect to finish it by hand.

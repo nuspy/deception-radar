@@ -29,6 +29,8 @@ export interface OsintResult {
   pieces?: string[];
   locks?: number[][];
   neighbours?: Record<string, number[][]> | null;
+  query?: { anchor: string; area_name?: string; features: { kind: string; min: number; max: number; weight: number }[] } | null;
+  places?: { lat: number; lon: number; bearing: number; score: number; name: string }[];
   version?: number;
   identities?: { id: number; name: string; image: string; photos: string[] }[];
 }
@@ -65,7 +67,8 @@ function Viewer({ res, media, item, fileUrl, onPick }: { res: OsintResult; media
     boxes = [...boxes.filter((b) => String(b.box) !== String(item.box)),
       { t: 0, t1: 0, box: item.box, label: item.title, tone: item.tone }];
   }
-  if (media.kind === "audio") return <audio className="osint-audio" src={fileUrl(media.file)} controls />;
+  if (media.kind === "audio")
+    return <audio key={media.id} className="osint-audio" src={`${fileUrl(media.file)}#t=${item?.media === media.id ? item.t ?? 0 : 0}`} controls aria-label={media.name} />;
   return (
     <div className="osint-stage">
       <div className="osint-frame">

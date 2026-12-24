@@ -22,7 +22,11 @@ Models (downloaded, not in the repository)
 - Audio Spectrogram Transformer, MIT/ast-finetuned-audioset (optional) ..... BSD-3-Clause
 - haywoodsloan/ai-image-detector-deploy (optional) ......................... Apache-2.0
 - prithivMLmods/Deep-Fake-Detector-v2-Model (optional) ..................... Apache-2.0
+- Mask2Former ADE20K, facebook/mask2former-swin-large-ade-semantic ........ see the model card
+- Grounding DINO tiny, IDEA-Research/grounding-dino-tiny .................. Apache-2.0
+- Map data and place names: OpenStreetMap contributors (Overpass, Nominatim)  ODbL 1.0
 - Coastlines: Natural Earth 1:110m (radar/assets/land110.json) ............. public domain
+- Flight history (downloaded when used): adsb.lol globe_history ........... ODbL 1.0
 
 Lip reading (optional; downloaded by the user from the authors into third_party/, from the app or tools/install_lipreading.py)
 -------------------------------------------------------------------------------------------

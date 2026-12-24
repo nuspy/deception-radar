@@ -10,8 +10,10 @@ import numpy as np
 import requests
 
 from ..ingest.file import read_audio
+import cv2
 from . import common as cm
-from . import geollm, sound, sun
+from . import flights as fl
+from . import geollm, mapsearch, scene, sound, sun
 from .cases import kind_of
 from ..llm import router
 
@@ -200,6 +202,244 @@ def _writings(files, job) -> tuple[list[str], list]:
     return sorted(seen, key=lambda t: -seen[t]), stills
 
 
+def _wav(path, x: np.ndarray) -> None:
+    import wave
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sound.SR)
+        w.writeframes((np.clip(x, -1, 1) * 32000).astype(np.int16).tobytes())
+
+
+def _epoch(t: dt.datetime) -> float:
+    return t.replace(tzinfo=dt.timezone.utc).timestamp()
+
+
+def _triangulate(case, job, opt, passes, tracks_file, when, hint, radius, signals, tables, links, notes):
+    """Con due o più sorvoli: dove si trovava chi registrava e a che ora ha cominciato."""
+    if len(passes) < 2:
+        notes.append(f"position and time need at least two fly-bys in the audio; found {len(passes)}")
+        return None
+    day = str(opt.get("flight_day") or "") or (when.date().isoformat() if when else "")
+    window = None
+    if when:  # ora nota: si cerca lì attorno
+        window = (_epoch(when) - 600, _epoch(when) + 600)
+    elif day:
+        start = dt.datetime.fromisoformat(day)
+        h0, h1 = _num(opt.get("hour_from")), _num(opt.get("hour_to"))
+        window = (_epoch(start) + 3600 * (h0 or 0), _epoch(start) + 3600 * (24 if h1 is None else h1))
+    events = [{"t_heard": p["t_heard"], "distance_m": p["distance_m"], "speed_ms": p["speed_ms"]} for p in passes]
+    if not hint:
+        sols, known = _worldwide(job, opt, events, tracks_file, day, window, notes)
+        if known is None:
+            return None
+        return _solutions(sols, known, "worldwide", passes, tracks_file, signals, tables, links)
+    if tracks_file is not None:
+        tracks = read_tracks(tracks_file)
+    elif day:
+        try:
+            tracks = fl.fetch_day(dt.date.fromisoformat(day), hint[0], hint[1], min(radius, 150) + 20, job, (0.35, 0.7))
+        except (requests.RequestException, RuntimeError, OSError) as e:
+            notes.append(f"flight data not available: {e}")
+            return None
+    else:
+        notes.append("give the day of the recording, or a CSV with the flight tracks")
+        return None
+    job.update(0.72, "searching position and time that fit all the fly-bys")
+    sols = fl.solve(events, tracks, hint, min(radius, 150), window, job)
+    return _solutions(sols, len(tracks), "in the area", passes, tracks_file, signals, tables, links)
+
+
+def _worldwide(job, opt, events, tracks_file, day, window, notes):
+    """Zona sconosciuta: si cerca nei voli di tutto il mondo, giorno per giorno."""
+    if tracks_file is not None:
+        world = fl.pack(read_tracks(tracks_file).items())
+        return fl.world_search(events, world, window, job), len(world["names"])
+    if not day:
+        notes.append("give the day of the recording (or a range of days): the flights of that day are needed")
+        return [], None
+    first = dt.date.fromisoformat(day)
+    last = dt.date.fromisoformat(str(opt.get("flight_day_to") or day))
+    days = [first + dt.timedelta(days=i) for i in range(min(7, max(1, (last - first).days + 1)))]
+    sols, known = [], 0
+    for k, d in enumerate(days):
+        span = (0.35 + 0.35 * k / len(days), 0.35 + 0.35 * (k + 0.8) / len(days))
+        try:
+            world = fl.fetch_world(d, job, span)
+        except (requests.RequestException, RuntimeError, OSError) as e:
+            notes.append(f"flight data not available: {e}")
+            continue
+        known += len(world["names"])
+        start = _epoch(dt.datetime.combine(d, dt.time()))
+        h0, h1 = _num(opt.get("hour_from")), _num(opt.get("hour_to"))
+        win = window if window and len(days) == 1 else (start + 3600 * (h0 or 0), start + 3600 * (24 if h1 is None else h1))
+        sols += fl.world_search(events, world, win, job)
+    sols.sort(key=lambda s: (-s["matched"], s["rms"]))
+    return sols[:12], known or None
+
+
+def _solutions(sols, known, scope, passes, tracks_file, signals, tables, links):
+    signals.append(cm.signal(f"Flights searched {scope}", f"{known} flight(s)", min(1, known / 200), "info",
+                             "from your CSV" if tracks_file is not None else
+                             "from the adsb.lol archive (ODbL); not every aircraft transmits its position, and only "
+                             "below 8000 m are kept worldwide"))
+    if not sols:
+        signals.append(cm.signal("Position and time from flights", "no combination fits", 0, "warn",
+                                 "check the area and the day, or whether the sounds are really aircraft"))
+        return None
+    best = sols[0]
+    rival = [s for s in sols[1:] if s["matched"] == best["matched"] and s["rms"] < max(0.5, 2 * best["rms"])]
+    stamp = lambda s: dt.datetime.fromtimestamp(s["t0"], dt.timezone.utc).replace(tzinfo=None)  # noqa: E731
+    signals.append(cm.signal(
+        "Position and time from flights", f"{best['lat']}, {best['lon']} · start {stamp(best):%Y-%m-%d %H:%M:%S} UTC",
+        1 / (1 + best["rms"]), "warn" if rival or best["matched"] < 3 else "ok",
+        f"{best['matched']} fly-by(s) of {len(passes)} explained"
+        + (f"; {len(rival)} other combination(s) fit almost as well" if rival else "")
+        + ("; with only two, confirm with another clue" if best["matched"] < 3 else "")))
+    tables.append({"name": "Positions and start times that fit the fly-bys",
+                   "head": ["Lat", "Lon", "Start (UTC)", "Fly-bys", "Error", "Flights"],
+                   "rows": [[s["lat"], s["lon"], f"{stamp(s):%Y-%m-%d %H:%M:%S}", s["matched"], s["rms"],
+                             ", ".join(f"{f['event'] + 1}: {f['flight']}" for f in s["flights"])] for s in sols]})
+    for s in sols[:3]:
+        links.append({"label": f"{s['lat']}, {s['lon']} on OpenStreetMap",
+                      "url": f"https://www.openstreetmap.org/?mlat={s['lat']}&mlon={s['lon']}#map=14/{s['lat']}/{s['lon']}"})
+    return best["lat"], best["lon"], stamp(best), best["paths"]
+
+
+def _stills(files) -> list[tuple[str, np.ndarray]]:
+    """(media, fotogramma): le foto e, dei video, qualche vista."""
+    out = []
+    for k, (_, p) in enumerate(files):
+        if kind_of(p) == "image":
+            out.append((f"m{k}", cm.imread(p)))
+        elif kind_of(p) == "video":
+            dur = cm.probe(p).get("duration") or 0
+            out += [(f"m{k}", f) for _, f in cm.frames(p, every=max(1.0, dur / 4), max_side=1600)][:4]
+    return out[:6]
+
+
+def _picture(case, job, opt, files, signals, tables, links, scenes, notes, candidates) -> dict:
+    out: dict = {"images": [], "query": opt.get("query"), "places": [], "vantage": None}
+    stills = _stills(files) if (opt.get("scene") or opt.get("query") or opt.get("resection")) else []
+    if opt.get("scene") and stills:
+        job.update(0.45, "segmenting the picture (the first time the models are downloaded from Hugging Face)")
+        found = [scene.analyse(case, img, mid, k) for k, (mid, img) in enumerate(stills[:4])]
+        for f in found:
+            out["images"] += f["images"]
+        inv = scene.inventory(found)
+        signals.append(cm.signal("Seen in the picture", ", ".join(x for x, _ in inv["parts"][:5]), min(1, len(inv["parts"]) / 12), "ok"))
+        if inv["objects"]:
+            signals.append(cm.signal("Objects found", ", ".join(f"{n}× {x}" for x, n in inv["objects"][:8]),
+                                     min(1, len(inv["objects"]) / 10), "ok"))
+        tables.append({"name": "Inventory of the picture", "head": ["What", "Share of the picture or count"],
+                       "rows": [[x, f"{v:.1%}"] for x, v in inv["parts"]] + [[x, f"{n}×"] for x, n in inv["objects"]]})
+        if opt.get("llm"):
+            job.update(0.55, "asking the model what place this can be")
+            context = (f"Inventory: {inv}\nInvestigator's notes: "
+                       f"{[o.get('text') for o in opt.get('observations') or []]}\nArea named by the investigator: "
+                       f"{opt.get('area_name') or '(none)'}")
+            try:
+                d = scene.ask_model([s for _, s in stills], context, list(mapsearch.KINDS), job)
+                if d:
+                    tables.append({"name": "What the model makes of the picture (verify it)",
+                                   "head": ["Place", "Confidence", "For", "Against"],
+                                   "rows": [[h.get("place"), h.get("confidence"), "; ".join(h.get("supports") or []),
+                                             "; ".join(h.get("against") or [])] for h in d.get("hypotheses") or []]})
+                    if not (opt.get("query") or {}).get("features") and d.get("features"):
+                        out["query"] = {"anchor": d.get("anchor"), "features": d["features"],
+                                        "area_name": d.get("area_name")}
+                        notes.append("The map query below was proposed by the model: correct it and search again.")
+                else:
+                    notes.append("No LLM assigned to “Location hypotheses”: the map query must be written by hand.")
+            except Exception as e:  # noqa: BLE001 - senza modello si continua con la mappa
+                notes.append(f"the vision model did not answer: {e}")
+
+    q = out["query"] or {}
+    anchor = q.get("anchor")
+    wanted = [c for c in q.get("features") or [] if c.get("kind") in mapsearch.KINDS]
+    if anchor in mapsearch.KINDS and wanted:
+        box = None
+        try:
+            name = opt.get("area_name") or q.get("area_name")
+            if _num(opt.get("lat")) is not None and _num(opt.get("lon")) is not None:
+                box = fl.bbox(_num(opt["lat"]), _num(opt["lon"]), _num(opt.get("radius_km")) or 5)
+            elif name:
+                box = mapsearch.geocode(name)
+            if box is None:
+                notes.append("map search: name an area (a city, a district) or give a point and a radius")
+            else:
+                best, total = mapsearch.search(box, anchor, wanted, job)
+                _places(case, job, best, total, anchor, stills, signals, tables, links, scenes, out, candidates)
+        except (requests.RequestException, RuntimeError) as e:
+            notes.append(f"map search not available: {e}")
+
+    r = opt.get("resection") or {}
+    if len(r.get("points") or []) >= 4 and stills:
+        job.update(0.9, "computing where the camera stood")
+        img = stills[0][1]
+        guess = r.get("guess") or (out["places"][0] if out["places"] else r["points"][0])
+        try:
+            v = mapsearch.resect(r["points"], (img.shape[1], img.shape[0]), guess)
+        except ValueError as e:
+            notes.append(str(e))
+        else:
+            v["address"] = mapsearch.address(v["lat"], v["lon"])
+            out["vantage"] = v
+            signals.insert(0, cm.signal("Where the camera stood", v["address"] or f"{v['lat']}, {v['lon']}",
+                                        1 / (1 + v["error_px"] / 20), "ok" if v["error_px"] < 25 else "warn",
+                                        f"height {v['height']} ± {v['height_sd']} m (about floor {v['floor']}), position "
+                                        f"± {v['ground_sd']} m, looking {v['bearing']:.0f}°, fit {v['error_px']} px"))
+            links.insert(0, {"label": "Camera position on OpenStreetMap", "url":
+                             f"https://www.openstreetmap.org/?mlat={v['lat']}&mlon={v['lon']}#map=18/{v['lat']}/{v['lon']}"})
+            around = mapsearch.surroundings(v["lat"], v["lon"])
+            h, w = img.shape[:2]
+            view = mapsearch.render_view(around, v, (900, int(900 * h / w)))
+            out["images"].insert(0, {"file": cm.save(case, "vantage.jpg", np.hstack(
+                [cv2.resize(img, (900, int(900 * h / w))), view])),
+                "caption": "The picture and the view computed from the map at the solved camera position"})
+            candidates.insert(0, (v["lat"], v["lon"], "beside the camera position"))
+    return out
+
+
+def _places(case, job, best, total, anchor, stills, signals, tables, links, scenes, out, candidates) -> None:
+    signals.append(cm.signal("Places of the map that fit the scene",
+                             f"{sum(p['score'] >= best[0]['score'] - 0.05 for p in best)} top of {total} {anchor}(s)"
+                             if best else f"none of {total}", best[0]["score"] if best else 0,
+                             "ok" if best and best[0]["score"] > 0.6 else "warn",
+                             "a score is how many of the described features are where you said, not a proof"))
+    rows = []
+    shape = stills[0][1].shape if stills else (1200, 900, 3)
+    for i, p in enumerate(best):
+        p_id = f"{p['lat']:.6f},{p['lon']:.6f}"
+        ya = f"https://yandex.com/maps/?ll={p['lon']:.6f}%2C{p['lat']:.6f}&z=17&l=sat"
+        rows.append([i + 1, p["name"] or anchor, f"{p['score']:.0%}", p["bearing"],
+                     ", ".join(f"{f['kind']} {f['distance']} m" if f["found"] else f"no {f['kind']}" for f in p["found"]), p_id])
+        if i < 8:
+            links.append({"label": f"#{i + 1} satellite view", "url": ya})
+            links.append({"label": f"#{i + 1} photos of this place", "url":
+                          "https://yandex.com/images/search?text=" + requests.utils.quote(p["name"] or p_id)})
+        candidates.append((p["lat"], p["lon"], f"model: #{i + 1}" if i < 3 else "shadow"))
+        out["places"].append({"lat": p["lat"], "lon": p["lon"], "bearing": p["bearing"], "score": round(p["score"], 3),
+                              "name": p["name"]})
+        if i < 4:
+            job.update(0.86 + 0.01 * i, f"drawing the view from candidate {i + 1}")
+            around = mapsearch.surroundings(p["lat"], p["lon"])
+            fr = mapsearch.Frame(p["lat"], p["lon"])
+            b = np.radians(p["bearing"])
+            lat, lon = fr.geo(-np.sin(b) * 110, -np.cos(b) * 110)
+            cam = {"lat": lat, "lon": lon, "height": 30, "bearing": p["bearing"], "pitch": -10, "focal": 1.1}
+            h, w = shape[:2]
+            view = mapsearch.render_view(around, cam, (900, int(900 * h / w)))
+            if stills:
+                view = np.hstack([cv2.resize(stills[0][1], (900, int(900 * h / w))), view])
+            out["images"].append({"file": cm.save(case, f"view{i}.jpg", view),
+                                  "caption": f"Candidate #{i + 1} ({p['score']:.0%}): your picture and the view from the map, "
+                                             "from about 110 m behind, 30 m up"})
+            scenes.append(mapsearch.model_scene(around, p["lat"], p["lon"], p["bearing"], f"Candidate {i + 1}"))
+    tables.insert(0, {"name": f"Candidate places ({anchor})",
+                      "head": ["#", "Name", "Score", "Looking °", "Features found", "Lat, lon"], "rows": rows})
+
+
 def run(case, job) -> dict:
     opt = case.meta.get("options", {})
     files = case.inputs("video", "audio", "image")
@@ -212,6 +452,7 @@ def run(case, job) -> dict:
         hint = (_num(opt["lat"]), _num(opt["lon"]))
     radius = _num(opt.get("radius_km")) or 300
     fit = None
+    passes: list[dict] = []
     candidates: list[tuple[float, float, str]] = []
     for k, (name, p) in enumerate(files):
         media.append(case.media(f"m{k}", name, p))
@@ -254,18 +495,30 @@ def run(case, job) -> dict:
                 "60 Hz: North and Central America, part of South America, South Korea, Taiwan, part of Japan" if hz == 60
                 else ""))
             air = any(any(w in lb.lower() for w in sound.AIR) and pr > 0.15 for e in events for lb, pr in e["labels"])
-            if opt.get("aircraft") or air:
-                job.update(0.6, "following the engine tone")
-                fit = sound.fit_doppler(*sound.track_tone(audio[:16000 * 240]))
-                if fit:
+            if opt.get("aircraft") or opt.get("solve") or air:
+                job.update(0.3, "following the engine tones")
+                passes = sound.flybys(audio)
+                for n, p in enumerate(passes):
+                    label = "Fly-by (Doppler)" if len(passes) == 1 else f"Fly-by {n + 1}"
                     signals.append(cm.signal(
-                        "Fly-by (Doppler)", f"≈{fit['speed_kmh']:.0f} km/h, closest ≈{fit['distance_m']:.0f} m", fit["r2"], "ok",
-                        f"closest approach heard at {cm.mmss(max(0, fit['t_heard']))}, tone at rest ≈{fit['f0']:.0f} Hz, "
-                        f"fit {fit['r2']:.0%}. A road vehicle gives the same shape: check what the sound is."))
-                    items.append({"id": len(items), "media": mid, "t": round(max(0, fit["t_heard"] - 3), 2),
-                                  "t1": round(fit["t_heard"] + 3, 2), "title": "Closest approach of the fly-by",
-                                  "text": "the tone drops fastest here", "tone": "ok"})
-                    scenes.append(_fit_scene(fit))
+                        label, f"≈{p['speed_kmh']:.0f} km/h, closest ≈{p['distance_m']:.0f} m", p["r2"], "ok",
+                        f"closest approach heard at {cm.mmss(max(0, p['t_heard']))}, tone at rest ≈{p['f0']:.0f} Hz, "
+                        f"fit {p['r2']:.0%}. A road vehicle gives the same shape: check what the sound is."))
+                    items.append({"id": len(items), "media": mid, "t": round(max(0, p["t_heard"] - 3), 2),
+                                  "t1": round(p["t_heard"] + 3, 2), "tone": "ok", "text": "the tone drops fastest here",
+                                  "title": "Closest approach of the fly-by" + ("" if len(passes) == 1 else f" {n + 1}")})
+                    scenes.append(_fit_scene(p) if len(passes) == 1 else {**_fit_scene(p), "name": f"Engine tone {n + 1}"})
+                if len(passes) > 1:
+                    for n, p in enumerate(passes[:6]):
+                        job.update(0.33, f"isolating the sound of aircraft {n + 1}")
+                        _wav(case.artifact(f"aircraft{n}.wav"), sound.separate(audio, p))
+                        media.append({"id": f"air{n}", "name": f"Aircraft {n + 1} alone", "kind": "audio",
+                                      "file": f"artifacts/aircraft{n}.wav"})
+                        for it in items:
+                            if it["title"] == f"Closest approach of the fly-by {n + 1}":
+                                it["media"] = f"air{n}"
+                if passes:
+                    fit = max(passes, key=lambda p: p["r2"])
                 else:
                     signals.append(cm.signal("Fly-by (Doppler)", "no clear falling tone", 0, "info"))
             if opt.get("language", True):
@@ -278,6 +531,18 @@ def run(case, job) -> dict:
                             signals.append(cm.signal("Spoken language", lang, pr, "ok"))
                     except Exception as e:  # noqa: BLE001 - la lingua è un indizio in più, non blocca
                         notes.append(f"language not detected: {e}")
+
+    # --- posizione e ora da più sorvoli -------------------------------------------
+    flight_paths: list = []
+    if opt.get("solve"):
+        found_at = _triangulate(case, job, opt, passes, tracks_file, when if time_known else None, hint, radius,
+                                signals, tables, links, notes)
+        if found_at:
+            lat, lon, t0, paths = found_at
+            flight_paths += paths
+            candidates.insert(0, (lat, lon, "beside the solution of the fly-bys"))
+            # ora e posto trovati servono anche a ombre e meteo
+            when, time_known, hint, radius = t0, True, (lat, lon), 5.0
 
     # --- ombre -------------------------------------------------------------
     sh = opt.get("shadow") or {}
@@ -309,8 +574,7 @@ def run(case, job) -> dict:
             notes.append("shadow: give date and time (to find the place), or date and place (to find the time)")
 
     # --- tracce di volo ------------------------------------------------------
-    flight_paths = []
-    if tracks_file is not None:
+    if tracks_file is not None and not opt.get("solve"):
         tracks = read_tracks(tracks_file)
         if fit is None:
             notes.append("flight tracks given, but no fly-by was measured in the audio")
@@ -332,7 +596,7 @@ def run(case, job) -> dict:
             good = sum(not f["below"] for f in flights)
             signals.append(cm.signal("Flight tracks", f"{good} compatible flight(s)", 0.7 if good else 0,
                                      "ok" if good else "warn"))
-    elif fit is not None and when:
+    elif fit is not None and when and not opt.get("solve"):
         for label, u in (("ADS-B Exchange history", "https://globe.adsbexchange.com/?showTrace=" + when.date().isoformat()),
                          ("adsb.lol history", "https://adsb.lol/?showTrace=" + when.date().isoformat()),
                          ("OpenSky", "https://opensky-network.org/")):
@@ -364,6 +628,9 @@ def run(case, job) -> dict:
                 notes.append(f"weather not available: {e}")
         else:
             notes.append("weather: give a search area, or a shadow with date and time")
+
+    # --- quello che si vede: oggetti, modello con visione, ricerca sulla mappa -----
+    extra = _picture(case, job, opt, files, signals, tables, links, scenes, notes, candidates)
 
     # --- osservazioni della persona, scritte viste, ipotesi del modello ---------
     observations = [str(o.get("text", "")).strip() for o in opt.get("observations") or [] if str(o.get("text", "")).strip()]
@@ -436,4 +703,5 @@ def run(case, job) -> dict:
                      "ok" if candidates or clues else "info",
                      "Clues narrow the search; none of them alone proves a place. Cross them with what you see.",
                      signals=signals, media=media, items=items, links=links, scenes=scenes, tables=tables, notes=notes,
-                     ai=ai)
+                     ai=ai, images=extra["images"], query=extra["query"], places=extra["places"],
+                     vantage=extra["vantage"])

@@ -224,7 +224,8 @@ def register(test, check, Fail, BASE):
             cid, c, body = start(run, page, "where")
             check(body["options"]["llm"] is True and body["options"]["web"] is True, f"opzioni: {body['options']}")
             check(prompts and "I think it is near a river" in prompts[0], "l'osservazione non è arrivata al modello")
-            check("Writing seen in the frames" in prompts[0], "le scritte lette non sono arrivate al modello")
+            check(any("Writing seen in the frames" in p for p in prompts), "le scritte lette non sono arrivate al modello")
+            check(any(p.startswith("Inventory:") for p in prompts), "l'inventario della scena non è arrivato al modello")
             check(c["result"]["ai"]["hypotheses"][0]["place"].startswith("Budapest"), "ipotesi mancante")
             found = len(c["result"]["ai"]["results"])
             page.wait_for_selector("text=The model asks")
@@ -235,6 +236,108 @@ def register(test, check, Fail, BASE):
                 or {"mode": "direct", "harness": None, "level": "inherit"}}})
             srv.shutdown()
         return {"images": imgs, "details": f"{len(prompts)} model calls, {found} web results"}
+
+    @test("T39", "Position and time from three fly-bys",
+          "Audio with three aircraft passing and 28 flight tracks; area given, time of day unknown.",
+          "Three fly-bys measured; the solution is 47.520, 19.080 with start 14:20:00 (the known values); three routes on the globe.")
+    def t_solve(run, page, mob):
+        open_tool(page, "where")
+        if not (OSINT / "three_flybys.wav").is_file():
+            subprocess.run([sys.executable, str(ROOT / "tools" / "make_osint_testdata.py")], check=True)
+        pick(page, "Files", "three_flybys.wav")
+        pick(page, "Flight tracks", "three_tracks.csv")
+        page.get_by_label("Recognise sounds").uncheck()
+        page.get_by_label("Detect the spoken language").uncheck()
+        page.get_by_label("Search area: latitude").fill("47.5")
+        page.get_by_label("Search area: longitude").fill("19.05")
+        page.get_by_label("Search area: radius km").fill("20")
+        page.get_by_label("Find position and start time").check()
+        page.get_by_label("Day of the recording").fill("2026-06-01")
+        cid, c, body = start(run, page, "where")
+        o = body["options"]
+        check(o["solve"] is True and o["flight_day"] == "2026-06-01" and o["radius_km"] == "20", f"opzioni: {o}")
+        got = signals(c).get("Position and time from flights", "")
+        rows = next(t for t in c["result"]["tables"] if t["name"].startswith("Positions"))["rows"]
+        lat, lon, when, matched = rows[0][:4]
+        check(matched == 3, f"sorvoli spiegati: {matched} ({got})")
+        check(abs(lat - 47.52) < 0.004 and abs(lon - 19.08) < 0.006, f"posizione: {lat}, {lon}")
+        check(when.startswith("2026-06-01 14:19:5") or when.startswith("2026-06-01 14:20:0"), f"ora: {when}")
+        check(sum(m["kind"] == "audio" and m["id"].startswith("air") for m in c["result"]["media"]) == 3, "audio separati")
+        return {"images": shots(run, page, "T39"), "details": got}
+
+    @test("T40", "Three aircraft heard together, area unknown",
+          "The same kind of search without any search area: all the tracks given are “the world”.",
+          "The place and time are found with no hint; each aircraft can be listened to on its own.")
+    def t_world(run, page, mob):
+        open_tool(page, "where")
+        pick(page, "Files", "three_flybys.wav")
+        pick(page, "Flight tracks", "three_tracks.csv")
+        page.get_by_label("Recognise sounds").uncheck()
+        page.get_by_label("Detect the spoken language").uncheck()
+        page.get_by_label("Find position and start time").check()
+        page.get_by_label("Day of the recording").fill("2026-06-01")
+        cid, c, body = start(run, page, "where")
+        check("lat" not in body["options"], f"zona inviata: {body['options']}")
+        rows = next(t for t in c["result"]["tables"] if t["name"].startswith("Positions"))["rows"]
+        lat, lon, when, matched = rows[0][:4]
+        check(matched == 3 and abs(lat - 47.52) < 0.004 and abs(lon - 19.08) < 0.006, f"soluzione: {rows[0]}")
+        return {"images": shots(run, page, "T40"), "details": f"{lat}, {lon}, {when}"}
+
+    @test("T41", "Place from what the picture shows, and camera position",
+          "A night photo: segmented; then, on the case page, searched the map for school → street, garages, wide road, open "
+          "ground, water, church; then marked four points and computed the camera position.",
+          "Segmented areas and objects; candidate schools with their predicted views; the marked points.")
+    def t_scene(run, page, mob):
+        if not (OSINT / "moscow_night.jpg").is_file():
+            return {"details": "test photo not on this PC: not run", "images": []}
+        open_tool(page, "where")
+        pick(page, "Files", "moscow_night.jpg")
+        page.get_by_label("Search area: latitude").fill("55.755")
+        page.get_by_label("Search area: longitude").fill("37.822")
+        page.get_by_label("Search area: radius km").fill("9.5")
+        cid, c, body = start(run, page, "where")
+        check(body["options"]["scene"] is True, f"opzioni: {body['options']}")
+        check("building" in signals(c).get("Seen in the picture", ""), "segmentazione assente")
+        box = page.locator("[aria-label='Search the map']")
+        rows = [("street", 30, 160, "1"), ("garages", 80, 400, "2"), ("wide_road", 180, 700, "2"),
+                ("open_ground", 300, 1100, "2"), ("water", 500, 1800, "0.5"), ("church", 500, 1800, "2")]
+        for _ in range(len(rows) - 1):
+            box.get_by_role("button", name="Add a feature").click()
+        for i, (kind, lo, hi, w) in enumerate(rows, 1):
+            box.get_by_label(f"Feature {i}", exact=True).select_option(kind)
+            box.get_by_label(f"Feature {i} from metres").fill(str(lo))
+            box.get_by_label(f"Feature {i} to metres").fill(str(hi))
+            box.get_by_label(f"Feature {i} weight").select_option(w)
+        t0 = time.time()
+        box.get_by_role("button", name="Search the map").click()
+        call = run.find_call(t0, "POST", f"/api/osint/cases/{cid}/run", 30)
+        q = call["body"]["options"]["query"]
+        check(q["anchor"] == "school" and [f["kind"] for f in q["features"]] == [r[0] for r in rows], f"vincoli: {q}")
+        time.sleep(1)
+        c = wait_case(cid, 2400)
+        check(len(c["result"]["places"]) >= 5, f"candidati: {c['result']['places']} {c['result']['notes']}")
+        page.wait_for_selector("[aria-label='Camera position'] img")
+        first = shots(run, page, "T41")
+        cam = page.locator("[aria-label='Camera position']")
+        top = c["result"]["places"][0]
+        for k, (u, v) in enumerate(((0.05, 0.42), (0.55, 0.42), (0.05, 0.73), (0.42, 0.73))):
+            img = cam.locator("img")
+            img.scroll_into_view_if_needed()
+            bb = img.bounding_box()
+            img.click(position={"x": bb["width"] * u, "y": bb["height"] * v})
+            cam.get_by_label("Coordinates of the point").fill(f"{top['lat'] + 0.0002 * (k // 2)}, {top['lon'] + 0.0004 * (k % 2)}")
+            cam.get_by_label("Height of the point").fill("12")
+            cam.get_by_role("button", name="Add point").click()
+        t0 = time.time()
+        cam.get_by_role("button", name="Compute the camera position").click()
+        call = run.find_call(t0, "POST", f"/api/osint/cases/{cid}/run", 30)
+        check(len(call["body"]["options"]["resection"]["points"]) == 4, "punti inviati")
+        time.sleep(1)
+        c = wait_case(cid, 2400)
+        check(c["result"]["vantage"] and "floor" in c["result"]["vantage"], f"punto di scatto: {c['result']['notes']}")
+        page.wait_for_selector(".osint-result")
+        page.wait_for_timeout(800)
+        return {"images": first, "details": f"{top['name']} ({top['score']:.0%}); points of the test are arbitrary"}
 
     @test("T33", "Metadata", "Uploaded a photo with GPS, edited with Photoshop, and a video.",
           "Photoshop and the changed time highlighted; the point on the globe in Budapest.")

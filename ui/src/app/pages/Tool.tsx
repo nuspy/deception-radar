@@ -30,7 +30,7 @@ const SESSIONS_OK = ["forensics", "ocr", "faces", "reverse", "meta", "where"];
 const DEFAULTS: Record<string, Record<string, any>> = {
   shred: { mode: "auto", flips: true },
   damaged: { stack: true, llm: false },
-  where: { sounds: true, language: true, writings: true, llm: false, web: true, shadow: {}, observations: [] },
+  where: { sounds: true, language: true, writings: true, scene: true, llm: false, web: true, shadow: {}, observations: [] },
   reverse: { blur_faces: true },
   forensics: { models: false },
   ocr: { texts: true, plates: true, every: 0.5 },
@@ -161,6 +161,16 @@ function Options({ tool, o, set }: { tool: string; o: Record<string, any>; set: 
         <Check label="Recognise sounds (350 MB downloaded from Hugging Face the first time)" value={o.sounds} onChange={put("sounds")} />
         <Check label="There is an aircraft passing: measure the Doppler fly-by" value={!!o.aircraft} onChange={put("aircraft")} />
         <Check label="Detect the spoken language" value={o.language} onChange={put("language")} />
+        <Check label="Find position and start time from two or more aircraft (no search area needed: the whole world is searched)" value={!!o.solve} onChange={put("solve")} />
+        {o.solve && (
+          <>
+            <Text label="Day of the recording (UTC)" type="date" value={o.flight_day} onChange={put("flight_day")} />
+            <Text label="Or up to this day (7 days at most)" type="date" value={o.flight_day_to} onChange={put("flight_day_to")} />
+            <Text label="Between hour (UTC, optional)" value={o.hour_from} onChange={put("hour_from")} placeholder="8" />
+            <Text label="And hour (UTC, optional)" value={o.hour_to} onChange={put("hour_to")} placeholder="18" />
+            <p className="muted wide">Without a CSV of tracks, the flights of each day are read from the public adsb.lol archive: about 3 GB downloaded per day. Three or more aircraft give far fewer false places than two.</p>
+          </>
+        )}
         <div className="field wide">
           <label>
             What you already know (one clue per line)
@@ -169,6 +179,8 @@ function Options({ tool, o, set }: { tool: string; o: Record<string, any>; set: 
               onChange={(e) => put("observations")(e.target.value.split("\n").map((text) => ({ text })))} />
           </label>
         </div>
+        <Check label="Segment the picture and list what is in it (about 1.6 GB downloaded the first time)" value={o.scene} onChange={put("scene")} />
+        <Text label="Area you already suspect (city, district)" value={o.area_name} onChange={put("area_name")} />
         <Check label="Read signs and writings in a few frames" value={o.writings} onChange={put("writings")} />
         <Check label="Ask a model for hypotheses (route “Location hypotheses” in Settings)" value={o.llm} onChange={put("llm")} />
         {o.llm && <Check label="Let it search the web to check them" value={o.web} onChange={put("web")} />}
@@ -448,6 +460,100 @@ function Clues({ data, onRun }: { data: CaseData; onRun: (o: Record<string, any>
   );
 }
 
+const KINDS = ["school", "kindergarten", "hospital", "church", "mosque", "wide_road", "street", "garages", "water",
+  "open_ground", "forest", "railway", "tram", "stadium", "industrial", "bridge", "tower"];
+type Feature = { kind: string; min: number; max: number; weight: number };
+
+/** La scena tradotta in vincoli sulla cartina: un punto di partenza e quello che si vede oltre. */
+function MapQuery({ data, onRun }: { data: CaseData; onRun: (o: Record<string, any>) => void }) {
+  const q = (data.result?.query || data.options.query || {}) as any;
+  const [anchor, setAnchor] = useState<string>(q.anchor || "school");
+  const [area, setArea] = useState<string>(data.options.area_name || q.area_name || "");
+  const [rows, setRows] = useState<Feature[]>(q.features?.length ? q.features : [{ kind: "wide_road", min: 100, max: 500, weight: 1 }]);
+  const set = (i: number, k: keyof Feature, v: string) =>
+    setRows(rows.map((r, n) => (n === i ? { ...r, [k]: k === "kind" ? v : Number(v) } : r)));
+  return (
+    <section className="card" aria-label="Search the map">
+      <div className="eyebrow">Search the map for this scene</div>
+      <p className="muted">Name what is near the camera and what you see beyond it, with rough distances. The direction is found by the search.</p>
+      <div className="tool-form">
+        <div className="field"><label>Near the camera
+          <select value={anchor} onChange={(e) => setAnchor(e.target.value)}>{KINDS.map((k) => <option key={k}>{k}</option>)}</select>
+        </label></div>
+        <Text label="Area (city, district)" value={area} onChange={setArea} />
+      </div>
+      {rows.map((r, i) => (
+        <div className="row query-row" key={i}>
+          <select className="grow" aria-label={`Feature ${i + 1}`} value={r.kind} onChange={(e) => set(i, "kind", e.target.value)}>
+            {KINDS.map((k) => <option key={k}>{k}</option>)}
+          </select>
+          <input type="number" aria-label={`Feature ${i + 1} from metres`} value={r.min} onChange={(e) => set(i, "min", e.target.value)} />
+          <input type="number" aria-label={`Feature ${i + 1} to metres`} value={r.max} onChange={(e) => set(i, "max", e.target.value)} />
+          <select aria-label={`Feature ${i + 1} weight`} value={r.weight} onChange={(e) => set(i, "weight", e.target.value)}>
+            <option value={0.5}>may be</option><option value={1}>seen</option><option value={2}>certain</option>
+          </select>
+          <button className="btn small ghost" onClick={() => setRows(rows.filter((_, n) => n !== i))} aria-label={`Remove feature ${i + 1}`}>×</button>
+        </div>
+      ))}
+      <div className="row">
+        <button className="btn" onClick={() => setRows([...rows, { kind: "water", min: 300, max: 1500, weight: 0.5 }])}>Add a feature</button>
+        <button className="btn primary" onClick={() => onRun({ query: { anchor, features: rows }, area_name: area })}>Search the map</button>
+      </div>
+    </section>
+  );
+}
+
+/** Punto di scatto: si tocca un punto sulla foto e si scrive dove sta sulla mappa (lat, lon, altezza). */
+function Vantage({ data, onRun }: { data: CaseData; onRun: (o: Record<string, any>) => void }) {
+  const image = data.result!.media.find((m) => m.kind === "image");
+  const [points, setPoints] = useState<any[]>(data.options.resection?.points || []);
+  const [pending, setPending] = useState<{ u: number; v: number } | null>(null);
+  const [where, setWhere] = useState("");
+  const [height, setHeight] = useState("0");
+  if (!image) return null;
+  const add = () => {
+    const [lat, lon] = where.split(/[ ,;]+/).map(Number);
+    if (!pending || Number.isNaN(lat) || Number.isNaN(lon)) return;
+    setPoints([...points, { ...pending, lat, lon, h: Number(height) || 0 }]);
+    setPending(null);
+    setWhere("");
+    setHeight("0");
+  };
+  return (
+    <section className="card" aria-label="Camera position">
+      <div className="eyebrow">Where the picture was taken from</div>
+      <p className="muted">Tap a point on the picture below (a roof corner, a lamp, a tower), then paste its coordinates from the map. Four or more points.</p>
+      <div className="osint-frame">
+        <img src={url(`/api/osint/cases/${data.id}/files/${image.file}`)} alt="Mark points on the picture"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setPending({ u: (e.clientX - r.left) / r.width, v: (e.clientY - r.top) / r.height });
+          }} />
+        {[...points, ...(pending ? [pending] : [])].map((p, i) => (
+          <span key={i} className="mark" style={{ left: `${p.u * 100}%`, top: `${p.v * 100}%` }}>{i + 1}</span>
+        ))}
+      </div>
+      {pending && (
+        <div className="row">
+          <input type="text" className="grow" aria-label="Coordinates of the point on the map" placeholder="55.7712, 37.8421"
+            value={where} onChange={(e) => setWhere(e.target.value)} />
+          <input type="number" aria-label="Height of the point above ground, metres" value={height} onChange={(e) => setHeight(e.target.value)} />
+          <button className="btn" onClick={add}>Add point</button>
+        </div>
+      )}
+      <ul className="file-list">
+        {points.map((p, i) => (
+          <li key={i}>
+            <span className="mono">{i + 1}: {p.lat}, {p.lon}, h {p.h} m</span>
+            <button className="btn small ghost" onClick={() => setPoints(points.filter((_, n) => n !== i))} aria-label={`Remove point ${i + 1}`}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      <button className="btn primary" disabled={points.length < 4} onClick={() => onRun({ resection: { points } })}>Compute the camera position</button>
+    </section>
+  );
+}
+
 const EXPORTS = [["html", "Create html page"], ["video", "Create side-by-side video"], ["clips", "Create clips video"], ["data", "Create data package"]];
 
 function CasePage({ tool, id }: { tool: string; id: string }) {
@@ -544,6 +650,8 @@ function CasePage({ tool, id }: { tool: string; id: string }) {
           {res.layout && <ShredEditor data={data} onDone={load} onError={(m) => toast.show(m, true)} />}
           {res.identities && <Identities data={data} onRun={rerun} />}
           {tool === "where" && <Clues data={data} onRun={rerun} />}
+          {tool === "where" && res.media.some((m) => m.kind !== "audio") && <MapQuery data={data} onRun={rerun} />}
+          {tool === "where" && <Vantage data={data} onRun={rerun} />}
         </ResultView>
       )}
       {res && !data.job && (

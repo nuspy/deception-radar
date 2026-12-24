@@ -78,18 +78,21 @@ def mains_hum(audio: np.ndarray) -> tuple[int | None, float]:
     return (50 if s50 > s60 else 60), float(min(1.0, best / 60))
 
 
-def track_tone(audio: np.ndarray, lo: float = 60, hi: float = 2000):
-    """La riga spettrale più forte e continua (il tono di un motore che passa): tempi, frequenze, forza."""
+def _spectrum(audio: np.ndarray, lo: float, hi: float):
     n, hop = 8192, 2048
     if len(audio) < n * 4:
-        return np.zeros(0), np.zeros(0), np.zeros(0)
+        return None
     win = np.hanning(n)
     frames = np.stack([np.abs(np.fft.rfft(audio[i:i + n] * win)) for i in range(0, len(audio) - n + 1, hop)])
     hz = SR / n
     a, b = int(lo / hz), int(hi / hz)
     S = np.log(frames[:, a:b] + 1e-9)
     S -= np.median(S, axis=1, keepdims=True)
-    S = np.clip(S - 1.0, 0, None)
+    return np.clip(S - 1.0, 0, None), a, hz, (np.arange(len(frames)) * hop + n / 2) / SR
+
+
+def _path(S: np.ndarray) -> np.ndarray:
+    """La riga continua più forte (programmazione dinamica)."""
     T, F = S.shape
     cost = S[0].copy()
     back = np.zeros((T, F), np.int32)
@@ -109,16 +112,104 @@ def track_tone(audio: np.ndarray, lo: float = 60, hi: float = 2000):
     path[-1] = int(np.argmax(cost))
     for t in range(T - 1, 0, -1):
         path[t - 1] = back[t, path[t]]
+    return path
+
+
+def _read_path(S: np.ndarray, path: np.ndarray, a: int, hz: float):
+    T, F = S.shape
     f = np.zeros(T)
-    strength = S[np.arange(T), path]
     for t, i in enumerate(path):
         d = 0.0
         if 0 < i < F - 1:  # interpolazione parabolica
             y0, y1, y2 = S[t, i - 1], S[t, i], S[t, i + 1]
             d = float(np.clip(0.5 * (y0 - y2) / (y0 - 2 * y1 + y2 - 1e-9), -0.5, 0.5))
         f[t] = (a + i + d) * hz
-    times = (np.arange(T) * hop + n / 2) / SR
+    return f, S[np.arange(T), path]
+
+
+def track_tone(audio: np.ndarray, lo: float = 60, hi: float = 2000):
+    """La riga spettrale più forte e continua (il tono di un motore che passa): tempi, frequenze, forza."""
+    sp = _spectrum(audio, lo, hi)
+    if sp is None:
+        return np.zeros(0), np.zeros(0), np.zeros(0)
+    S, a, hz, times = sp
+    f, strength = _read_path(S, _path(S), a, hz)
     return times, f, strength
+
+
+def _curve(fit: dict, t: np.ndarray) -> np.ndarray:
+    return doppler_model([fit["f0"], fit["speed_ms"], fit["distance_m"], fit["t_cpa"]], t)
+
+
+def _same_aircraft(a: dict, b: dict) -> bool:
+    """Due righe dello stesso aereo: stesso passaggio, e toni uguali o in rapporto di armoniche."""
+    if abs(a["t_heard"] - b["t_heard"]) > 5 or abs(a["speed_ms"] - b["speed_ms"]) > 0.2 * a["speed_ms"] \
+            or abs(a["distance_m"] - b["distance_m"]) > 0.4 * max(a["distance_m"], b["distance_m"]):
+        return False
+    r = max(a["f0"], b["f0"]) / min(a["f0"], b["f0"])
+    return any(abs(r - q) < 0.04 * q for q in (1, 2, 3, 4, 5, 6, 1.5))
+
+
+def flybys(audio: np.ndarray, lo: float = 45, hi: float = 2500, limit: int = 8) -> list[dict]:
+    """Tutti gli aerei dell'audio, anche quando si sentono insieme, in ordine di tempo.
+
+    Si estrae la riga più forte, la si adatta a un sorvolo, si cancellano la sua curva e le sue armoniche e
+    si cerca ancora. Le righe che risultano armoniche dello stesso aereo si riuniscono.
+    """
+    sp = _spectrum(audio[:SR * 1200], lo, hi)
+    if sp is None:
+        return []
+    S, a, hz, times = sp
+    S = S.copy()
+    bins = np.arange(S.shape[1])
+    found: list[dict] = []
+    for _ in range(14):
+        path = _path(S)
+        f, strength = _read_path(S, path, a, hz)
+        on = np.flatnonzero(strength > 1.5)
+        if len(on) < 20:
+            break
+        cut = np.flatnonzero((np.diff(times[on]) > 3) | (np.abs(np.diff(f[on])) > 0.06 * f[on][:-1])) + 1
+        for run in np.split(on, cut):
+            if len(run) < 20:
+                continue
+            sel = slice(run[0], run[-1] + 1)
+            fit = fit_doppler(times[sel], f[sel], strength[sel])
+            # il passaggio deve stare dentro il tratto ascoltato, non essere estrapolato
+            if not fit or not fit["t"][0] < fit["t_heard"] < fit["t"][-1]:
+                continue
+            twin = next((o for o in found if _same_aircraft(o, fit)), None)
+            if twin is None:
+                found.append({**fit, "harmonics": 1})
+            else:
+                twin["harmonics"] += 1
+            # cancellata la curva prevista e le sue armoniche, attorno al passaggio
+            near = np.flatnonzero(np.abs(times - fit["t_heard"]) < 30)
+            curve = _curve(fit, times[near])
+            for mult in (0.5, 1, 2, 3, 4, 5, 6):
+                for t, fc in zip(near, curve * mult):
+                    width = max(3 * hz, 0.015 * fc)
+                    S[t, np.abs((a + bins) * hz - fc) < width] = 0
+        for t, i in enumerate(path):  # e comunque la riga appena seguita, per non ritrovarla
+            if strength[t] > 1.5:
+                S[t, max(0, i - 5):i + 6] = 0
+    return sorted(sorted(found, key=lambda x: -x["r2"])[:limit], key=lambda x: x["t_heard"])
+
+
+def separate(audio: np.ndarray, fit: dict) -> np.ndarray:
+    """L'audio di un solo aereo: restano la sua curva Doppler e le armoniche, attorno al suo passaggio."""
+    from scipy.signal import istft, stft
+    f, t, Z = stft(audio, SR, nperseg=4096, noverlap=3072)
+    curve = _curve(fit, t)
+    mask = np.zeros(Z.shape, np.float32)
+    for mult in (1, 2, 3, 4, 5, 6):
+        fc = curve * mult
+        width = np.maximum(10.0, 0.015 * fc)
+        mask = np.maximum(mask, np.exp(-((f[:, None] - fc[None, :]) / width[None, :]) ** 2))
+    mask *= (np.abs(t - fit["t_heard"]) < 30)[None, :]
+    _, out = istft(Z * mask, SR, nperseg=4096, noverlap=3072)
+    peak = float(np.abs(out).max()) or 1.0
+    return (out[:len(audio)] / peak * 0.8).astype(np.float32)
 
 
 def doppler_model(p, t):

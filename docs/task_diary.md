@@ -18,10 +18,21 @@
 
 ## Decisioni in attesa dell'utente
 
-- Nessuna.
+- La scuola della foto di Mosca è tra le candidate date?
+- Pubblicare su GitHub il kit OSINT (commit solo sul PC).
+- Correggere la scelta dei file nell'app Android e ricompilare l'APK.
 
 ## Fatti
 
+- 24/12/2026 — Posizione dai rumori di più aerei: aerei separati anche se si sentono insieme (con l'audio
+  di ciascuno), ricerca nei voli di tutto il mondo senza zona. Prova su voli veri con misure simulate:
+  con 3 sorvoli e ora nota entro un'ora, punto giusto primo (290 m); con 6 sorvoli senza indizi, primo
+  (390 m, 27 minuti, poi ridotti i candidati controllati: tempo nuovo non rimisurato); con 3 sorvoli senza
+  ora non si può decidere.
+- 24/12/2026 — Luogo da quello che si vede: segmentazione e oggetti, LLM con visione, ricerca su
+  OpenStreetMap con relazioni spaziali, viste previste, punto di scatto e piano. Foto di Mosca
+  dell'utente: 568 scuole confrontate, date le prime cinque; in attesa che dica se c'è quella giusta.
+  Di notte la segmentazione sbaglia sulla parte lontana. LLM vero non ancora provato.
 - 24/12/2026 — Kit OSINT nella stessa GUI (cruscotto iniziale e menu «Tools»): fogli del
   distruggidocumenti, scritte danneggiate, dove e quando (suoni, aerei, ombre, meteo, tue osservazioni in
   qualsiasi momento, ipotesi di un LLM con ricerche), metadati, provenienza delle immagini, controllo di

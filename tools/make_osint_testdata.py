@@ -108,6 +108,62 @@ def damaged():
     cv2.imwrite(str(OUT / "damaged.png"), np.clip(a, 0, 255).astype(np.uint8))
 
 
+def flights(sr=16000, seconds=90):
+    """Tre sorvoli visti da 47.52 N 19.08 E; la registrazione comincia alle 14:20:00 UTC del 1/6/2026."""
+    from radar.osint.sound import C, doppler_model
+    here = (47.52, 19.08)
+    kx = 111320 * np.cos(np.radians(here[0]))
+    t0 = dt.datetime(2026, 6, 1, 14, 20, 0, tzinfo=dt.timezone.utc).timestamp()
+    # (nome, velocità m/s, rotta gradi, distanza laterale m, quota m, istante del passaggio, tono Hz)
+    passes = [("AAA111", 90.0, 90.0, 500.0, 400.0, 15.0, 420.0), ("BBB222", 120.0, 200.0, 900.0, 700.0, 45.0, 260.0),
+              ("CCC333", 75.0, 320.0, 350.0, 300.0, 72.0, 610.0)]
+    t = np.arange(seconds * sr) / sr
+    rng = np.random.default_rng(2)
+    sig = 0.02 * rng.standard_normal(len(t))
+    rows = ["time,lat,lon,alt,callsign"]
+
+    def route(name, v, head, side, alt, tc, when0):
+        h = np.radians(head)
+        along = np.array([np.sin(h), np.cos(h)])
+        across = np.array([np.cos(h), -np.sin(h)])
+        for s in range(-90, 91, 4):
+            x, y = across * side + along * v * s
+            rows.append(f"{when0 + tc + s:.0f},{here[0] + y / 111320:.6f},{here[1] + x / kx:.6f},{alt:.0f},{name}")
+
+    for name, v, head, side, alt, tc, f0 in passes:
+        d = float(np.hypot(side, alt))
+        phase = 2 * np.pi * np.cumsum(doppler_model([f0, v, d, tc], t)) / sr
+        te = t - d / C - tc
+        amp = np.clip(d / np.sqrt(d ** 2 + (v * te) ** 2), 0, 1) ** 2 * (np.abs(te) < 13)
+        sig += amp * 0.35 * np.sin(phase)
+        route(name, v, head, side, alt, tc, t0)
+    for k in range(25):  # traffico che non c'entra
+        route(f"NOISE{k:02d}", float(rng.uniform(70, 240)), float(rng.uniform(0, 360)), float(rng.uniform(-12000, 12000)),
+              float(rng.uniform(300, 9000)), float(rng.uniform(-3000, 3000)), t0)
+    with wave.open(str(OUT / "three_flybys.wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes((np.clip(sig, -1, 1) * 32000).astype(np.int16).tobytes())
+    (OUT / "three_tracks.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def overlap(sr=16000, seconds=60):
+    """Tre aerei che si sentono insieme, ciascuno con le armoniche."""
+    from radar.osint.sound import C, doppler_model
+    t = np.arange(seconds * sr) / sr
+    sig = 0.02 * np.random.default_rng(4).standard_normal(len(t))
+    for f0, v, d, tc in ((180.0, 85.0, 600.0, 24.0), (430.0, 110.0, 800.0, 30.0), (670.0, 70.0, 450.0, 36.0)):
+        phase = 2 * np.pi * np.cumsum(doppler_model([f0, v, d, tc], t)) / sr
+        amp = d / np.sqrt(d ** 2 + (v * (t - d / C - tc)) ** 2)
+        sig += amp * (0.2 * np.sin(phase) + 0.07 * np.sin(2 * phase) + 0.03 * np.sin(3 * phase))
+    with wave.open(str(OUT / "overlap.wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes((np.clip(sig, -1, 1) * 32000).astype(np.int16).tobytes())
+
+
 def street(seconds=30, fps=10, sr=16000):
     """Video con un cartello, una targa e il rumore di un sorvolo (80 m/s, minimo 600 m, a 12 s)."""
     base = np.full((720, 1280, 3), (150, 140, 130), np.uint8)
@@ -159,4 +215,6 @@ if __name__ == "__main__":
     faces()
     damaged()
     street()
+    flights()
+    overlap()
     print("fatto:", ", ".join(sorted(p.name for p in OUT.iterdir())))
