@@ -372,6 +372,73 @@ def register(test, check, Fail, BASE):
         page.wait_for_timeout(800)
         return {"images": shots(run, page, "T42"), "details": json.dumps(table["rows"], ensure_ascii=False)[:300]}
 
+    @test("T43", "Investigating by itself and street-level comparison",
+          "A night photo with “Investigate by itself”, routed to a local fake text agent; then a screenshot of the street added.",
+          "The model gets text only; its map query is run; the screenshot is matched point by point.")
+    def t_auto(run, page, mob):
+        photo = OSINT / "moscow_night.jpg"
+        if not photo.is_file() or requests.get(BASE + "/api/health", timeout=10).json().get("no_llm"):
+            return {"details": "test photo not on this PC, or --no-llm: not run", "images": []}
+        bodies: list[dict] = []
+
+        class Fake(BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                bodies.append(body)
+                reply = {"layers": ["school", "street", "garages", "highway"], "anchor": "school", "area_names": [],
+                         "features": [{"kind": "garages", "min": 80, "max": 400, "weight": 2},
+                                      {"kind": "wide_road", "min": 180, "max": 700, "weight": 2},
+                                      {"kind": "church", "min": 500, "max": 1800, "weight": 2}], "clues": []}
+                out = json.dumps({"choices": [{"message": {"content": json.dumps(reply)}}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(out)
+
+            def log_message(self, *a):
+                pass
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        before = requests.get(BASE + "/api/routing", timeout=10).json()
+        keep = [{k: v for k, v in h.items() if k != "has_key"} for h in before["harnesses"]]
+        fake = {"id": "e2e-fake", "name": "E2E fake", "protocol": "openai", "api": "chat",
+                "url": f"http://127.0.0.1:{srv.server_address[1]}/v1", "timeout": 60, "concurrency": 1}
+        try:
+            requests.put(BASE + "/api/routing", timeout=10, json={"harnesses": keep + [fake], "functions": {
+                "geolocalizzazione": {"mode": "harness", "harness": "e2e-fake"}}})
+            open_tool(page, "where")
+            pick(page, "Files", "moscow_night.jpg")
+            page.get_by_label("Investigate by itself").check()
+            page.get_by_label("Search area: latitude").fill("55.755")
+            page.get_by_label("Search area: longitude").fill("37.822")
+            page.get_by_label("Search area: radius km").fill("9.5")
+            cid, c, body = start(run, page, "where")
+            check(body["options"]["investigate"] is True, f"opzioni: {body['options']}")
+            sent = json.dumps(bodies[0]["messages"])
+            check("image_url" not in sent and "Objects:" in sent, "al modello deve andare solo testo")
+            check(len(c["result"]["places"]) >= 5, f"candidati: {c['result']['notes']}")
+            screenshot = run.dir / "T43_street.jpg"
+            import cv2
+            img = cv2.imread(str(photo))
+            cv2.imwrite(str(screenshot), img[300:1500, 100:1200])
+            t0 = time.time()
+            page.locator("[aria-label='Confirm with street view'] input[type=file]").set_input_files(str(screenshot))
+            run.find_call(t0, "POST", f"/api/osint/cases/{cid}/inputs", 60)
+            time.sleep(1)
+            c = wait_case(cid, 1200)
+            sig = signals(c).get("Street-level comparison", "")
+            check("matching points" in sig and int(sig.split(":")[1].split()[0]) > 100, f"confronto: {sig}")
+            page.wait_for_selector(".osint-result")
+            page.wait_for_timeout(800)
+            imgs = shots(run, page, "T43")
+        finally:
+            requests.put(BASE + "/api/routing", timeout=10, json={"harnesses": keep, "functions": {
+                "geolocalizzazione": before["functions"].get("geolocalizzazione")
+                or {"mode": "direct", "harness": None, "level": "inherit"}}})
+            srv.shutdown()
+        return {"images": imgs, "details": sig}
+
     @test("T33", "Metadata", "Uploaded a photo with GPS, edited with Photoshop, and a video.",
           "Photoshop and the changed time highlighted; the point on the globe in Budapest.")
     def t_meta(run, page, mob):

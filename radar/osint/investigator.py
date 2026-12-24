@@ -1,12 +1,5 @@
-"""La ricerca del luogo fatta da sola, nell'ordine di un analista.
-
-1. Schiarire l'immagine (notte, foschia) e guardare anche a pezzi ingranditi: le cose lontane sono piccole.
-2. Segmentare prima il paesaggio (acqua, strade, campi, alberi, edifici), poi cercare i punti di riferimento.
-3. Far guardare ogni pezzo da vicino al modello: che cos'è, quanto è lontano, quanto è raro.
-4. Il modello, seguendo le regole di `assets/geoguide.md`, sceglie il punto di partenza e ciò che sta oltre.
-5. Ricerca sulla mappa; il modello confronta la foto con le piante dei candidati e, se serve, corregge.
-6. L'ultima parola è della persona, con la street view (collegamenti pronti, o una sua schermata da confrontare).
-"""
+"""La ricerca del luogo fatta da sola: schiarire, segmentare il paesaggio, trovare riferimenti e scritte, far
+decidere a un LLM (solo testo) che cosa cercare, cercarlo sulla mappa. La conferma è con le immagini stradali."""
 from __future__ import annotations
 
 import cv2
@@ -14,8 +7,10 @@ import numpy as np
 
 from ..config import ASSETS
 from . import common as cm
-from . import mapsearch, scene, vlm
+from . import mapsearch, scene
+from ..llm import router
 
+FUNC = "geolocalizzazione"
 LANDSCAPE = ("water", "sea", "river", "lake", "road", "sidewalk", "earth", "grass", "field", "tree", "building", "mountain",
              "bridge", "railway", "snow", "sky", "fence", "tower")
 
@@ -92,27 +87,17 @@ def guide() -> str:
     return (ASSETS / "geoguide.md").read_text(encoding="utf-8")
 
 
-LOOK = ('Each extra picture is an enlarged crop of one numbered reference of the first picture. Say what each one really is. '
-        'Reply with JSON only: {"references":[{"n":1,"what":"","kind":"one of %s or other","distance_m":[0,0],'
-        '"distinctive":0.0,"reliable":true}]}')
-PLAN = ('Also list in "clues" every item that can be looked up in a map database: chain or shop names, transit line '
-        'numbers, readable names of places or streets, fire hydrant type: '
+PLAN = ('No picture is given to you: you get what detectors and segmentation measured on it. Positions are in percent of '
+        'the picture (x from the left, y from the top; lower y usually means farther away).\n'
+        'The investigator says: %s\nObjects: %s\nLandscape areas: %s\nWritings read: %s\n'
+        'Also list in "clues" every item that can be looked up in a map database: chain or shop names, transit line numbers, '
+        'readable names of places or streets, fire hydrant type: '
         '"clues":[{"kind":"brand|transit_line|name|street|hydrant","value":"","route":"bus|tram|trolleybus"}]. '
-        'First look at the whole picture (brightened) and at its far half enlarged. The detector and the segmentation '
-        'found these, numbered on the picture, but they miss things, especially far away: trust your eyes, add what is '
-        'missing (water, large roads, open land, rows of garages or sheds, rails). The investigator says: %s\n'
-        'Detections: %s\nLandscape areas: %s\n'
-        'Reply with JSON only: {"layers":["from near to far, what you see"],"anchor":"one of %s",'
+        'Reply with JSON only: {"layers":["from near to far"],"anchor":"one of %s",'
         '"features":[{"kind":"one of %s","min":0,"max":0,"weight":1,"why":""}],"area_names":["district, city"],'
-        '"hypotheses":[{"place":"","confidence":0.0,"supports":[""],"against":[""]}],"doubts":[""]}. '
+        '"hypotheses":[{"place":"","confidence":0.0,"supports":[""],"against":[""]}],"doubts":[""],"clues":[]}. '
         'Features are what lies beyond the anchor in the viewing direction, distances in metres from the anchor; '
-        'weight 2 = certainly visible, 1 = visible, 0.5 = perhaps.')
-CHECK = ('The first picture is the photo to place. The others are map plans of candidate places, in this order: %s. In each '
-         'plan the viewing direction is UP; the yellow dot at the bottom is the anchor, the red circle where the camera '
-         'would be; blue water, grey roads (wide = highway), pink rows garages, light blocks buildings, green open land, '
-         'green dot church. Which plan agrees with the photo layer by layer (order, distances, sides left and right)? '
-         'Reply with JSON only: {"ranking":[{"candidate":1,"agreement":0.0,"agrees":[""],"disagrees":[""]}],'
-         '"verdict":"","revise":{"features":[]}}. Leave revise.features empty unless the constraints were clearly wrong.')
+        'weight 2 = certainly there, 1 = likely, 0.5 = perhaps. Do not invent what was not measured.')
 
 
 def _features(raw) -> list[dict]:
@@ -127,40 +112,32 @@ def _features(raw) -> list[dict]:
     return out[:8]
 
 
-def understand(case, img: np.ndarray, area: str, notes: list[str], job) -> dict:
-    """Passi 1-4: schiarire, segmentare, guardare da vicino, decidere che cosa cercare."""
+def understand(case, img: np.ndarray, area: str, said: list[str], job) -> dict:
+    """Schiarire, segmentare, cercare i riferimenti e le scritte; poi un LLM decide che cosa cercare."""
     bright = enhance(img)
     refs, parts = references(bright, job)
+    from .ocr import texts_in
+    writings = sorted({h["text"] for h in texts_in(bright) if h["conf"] > 0.8 and len(h["text"]) > 2})
     out: dict = {"images": [{"file": cm.save(case, "enhanced.jpg", bright), "caption": "The picture brightened and sharpened"},
                             {"file": cm.save(case, "references.jpg", marked(bright, refs)),
-                             "caption": "Reference objects found, numbered"}], "model": vlm.name()}
+                             "caption": "Reference objects found, numbered"}], "model": router.describe(FUNC).get("label", "?"),
+                 "references": refs, "bright": bright}
+    h, w = img.shape[:2]
+    where = lambda b: f"x {int(100 * (b[0] + b[2]) / 2 / w)}%, y {int(100 * (b[1] + b[3]) / 2 / h)}%"  # noqa: E731
+    objects_ = [f"{i + 1}. {r['label']} at {where(r['box'])}" for i, r in enumerate(refs)]
+    areas = [f"{p['label']} at {where(p['box'])}" for p in parts]
+    job.update(0.57, "the model decides what to search")
     kinds = ", ".join(mapsearch.KINDS)
-    if refs:
-        job.update(0.54, "the model looks at each reference up close")
-        crops = []
-        for r in refs[:8]:
-            c = cm.crop(bright, r["box"], 0.35)
-            s = min(6.0, 448 / max(1, max(c.shape[:2])))
-            crops.append(cv2.resize(c, None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC))
-        d = vlm.ask(guide(), LOOK % kinds, [marked(bright, refs[:8]), *crops], job, 1400)
-        out["looked"] = d.get("references") or []
-    job.update(0.57, "the model reads the scene and decides what to search")
-    far = bright[: int(0.5 * bright.shape[0])]
-    detections = [{"n": i + 1, "label": r["label"], "zone": r["zone"]} for i, r in enumerate(refs)]
-    prompt = PLAN % ("; ".join(notes) or "(nothing)", out.get("looked") or detections,
-                     [f"{p['label']} ({p['zone']})" for p in parts], kinds, kinds)
-    d = vlm.ask(guide(), prompt + (f"\nArea suspected by the investigator: {area}" if area else ""),
-                [marked(bright, refs), cv2.resize(far, None, fx=1.6, fy=1.6, interpolation=cv2.INTER_CUBIC)], job, 2200)
+    prompt = PLAN % ("; ".join(said) or "(nothing)", objects_, areas, writings or "(none)", kinds, kinds)
+    if area:
+        prompt += f"\nArea suspected by the investigator: {area}"
+    text, _ = router.complete(FUNC, guide(), prompt, max_tokens=2200, cancel=job.cancel)
+    d = router.parse_json(text)
     out.update(layers=[str(x) for x in d.get("layers") or []][:10], anchor=d.get("anchor"),
                features=_features(d.get("features")), area_names=[str(x) for x in d.get("area_names") or []][:3],
-               hypotheses=d.get("hypotheses") or [], clues=d.get("clues") or [], doubts=[str(x) for x in d.get("doubts") or []][:6], bright=bright)
+               hypotheses=d.get("hypotheses") or [], clues=d.get("clues") or [],
+               doubts=[str(x) for x in d.get("doubts") or []][:6])
     return out
-
-
-def verify(img: np.ndarray, plans: list[np.ndarray], places: list[dict], job) -> dict:
-    """Passo 5: la foto contro le piante dei candidati."""
-    names = ", ".join(f"candidate {i + 1} = {p['name'] or 'unnamed'} ({p['score']:.0%})" for i, p in enumerate(places))
-    return vlm.ask(guide(), CHECK % names, [img, *plans], job, 1600)
 
 
 def panorama_links(lat: float, lon: float, bearing: float) -> list[dict]:
@@ -172,13 +149,3 @@ def panorama_links(lat: float, lon: float, bearing: float) -> list[dict]:
              f"&panorama%5Bpoint%5D={plon:.6f}%2C{plat:.6f}&panorama%5Bdirection%5D={bearing:.0f}%2C0"},
             {"label": "Google Street View", "url": f"https://www.google.com/maps/@?api=1&map_action=pano&viewpoint="
              f"{plat:.6f},{plon:.6f}&heading={bearing:.0f}"}]
-
-
-COMPARE = ('The first picture is the photo to place (maybe at night). The others are street-level pictures of the candidate '
-           'place. Is it the same place? Compare structure only: number of floors, rhythm of windows, ends of the building, '
-           'roof, fences, paths, lamp posts. Colours change with light and season. Reply with JSON only: '
-           '{"same_place":0.0,"matches":[""],"differences":[""],"verdict":""}')
-
-
-def compare(img: np.ndarray, references_: list[np.ndarray], job) -> dict:
-    return vlm.ask(guide(), COMPARE, [img, *references_[:3]], job, 900)

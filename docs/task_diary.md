@@ -19,12 +19,17 @@
 ## Decisioni in attesa dell'utente
 
 - Cancellare il modello locale Qwen3-VL scaricato e non usato (circa 17 GB nella cache di Hugging Face).
-- Quale modello con visione assegnare a «Location hypotheses» (TaDaMoo via OpenAI perde le immagini).
+- Chiavi Google Street View o Mapillary per il confronto automatico.
 - Pubblicare su GitHub il kit OSINT (commit solo sul PC).
 - Correggere la scelta dei file nell'app Android e ricompilare l'APK.
 
 ## Fatti
 
+- 24/12/2026 — Niente modelli visivi (scelta dell'utente): la ricerca autonoma passa al modello solo il
+  testo di quello che i rilevatori trovano. Confronto con le immagini stradali per punti corrispondenti
+  (Google Street View e Mapillary con le chiavi dell'utente, oppure schermate caricate). Misurato: foto
+  notturna dall'alto contro street view diurna non si distingue dal caso. Prove T31, T32, T41, T43
+  passate. Non provate le API di Google e Mapillary (mancano le chiavi).
 - 24/12/2026 — Luogo dalle immagini, altro: ricerca autonoma (schiarire, segmentare, modello con visione,
   mappa, confronto, street view), skyline contro le quote del terreno, ritagli degli oggetti con SAM2 da
   cercare su Yandex/Lens (incolla a mano: Yandex rifiuta il caricamento automatico), Google Vision con

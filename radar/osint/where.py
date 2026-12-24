@@ -13,7 +13,7 @@ from ..ingest.file import read_audio
 import cv2
 from . import common as cm
 from . import flights as fl
-from . import geollm, investigator, mapsearch, objects, scene, segments, skyline, sound, sun, vlm
+from . import geollm, investigator, mapsearch, objects, scene, segments, skyline, sound, streetlevel, sun
 from .cases import kind_of
 from ..llm import router
 
@@ -308,16 +308,12 @@ def _solutions(sols, known, scope, passes, tracks_file, signals, tables, links):
 
 def _investigate(case, job, opt, stills, tables, links, notes, out) -> dict | None:
     """La ricerca autonoma: capire la scena e decidere che cosa cercare."""
-    if vlm.backend() is None:
-        notes.append("Investigating by itself needs a vision model: assign one to “Location hypotheses” in Settings.")
+    if not router.configured("geolocalizzazione"):
+        notes.append("Investigating by itself needs a model: assign one to “Location hypotheses” in Settings.")
         return None
     seen = [str(o.get("text", "")).strip() for o in opt.get("observations") or [] if str(o.get("text", "")).strip()]
     d = investigator.understand(case, stills[0][1], opt.get("area_name") or "", seen, job)
     out["images"] += d["images"]
-    if d.get("looked"):
-        tables.append({"name": "What each reference is, according to the model", "head": ["#", "What", "Distance m", "Reliable"],
-                       "rows": [[x.get("n"), x.get("what"), str(x.get("distance_m")), "yes" if x.get("reliable") else "no"]
-                                for x in d["looked"]]})
     tables.append({"name": "The scene from near to far", "head": ["Layer"], "rows": [[x] for x in d["layers"]]})
     tables.append({"name": "What is searched on the map, and why", "head": ["Feature", "From m", "To m", "Weight", "Why"],
                    "rows": [[f["kind"], f["min"], f["max"], f["weight"], f["why"]] for f in d["features"]]})
@@ -329,55 +325,36 @@ def _investigate(case, job, opt, stills, tables, links, notes, out) -> dict | No
     return d
 
 
-def _check_candidates(case, job, stills, investigation, tables, notes, out) -> None:
-    """Il modello confronta la foto con le piante dei primi candidati."""
-    top = out["places"][:4]
-    if not top:
-        return
-    job.update(0.9, "drawing the plans of the best candidates")
-    plans = [mapsearch.plan_view(p["lat"], p["lon"], p["bearing"]) for p in top]
-    for i, plan in enumerate(plans):
-        out["images"].append({"file": cm.save(case, f"plan{i}.jpg", plan),
-                              "caption": f"Candidate #{i + 1} from above, viewing direction up: compare the layers with the picture"})
-    job.update(0.93, "the model compares the picture with the plans")
-    try:
-        d = investigator.verify(investigation["bright"], plans, top, job)
-    except Exception as e:  # noqa: BLE001 - restano i punteggi della mappa
-        notes.append(f"the model could not compare the candidates: {e}")
-        return
-    rank = [r for r in d.get("ranking") or [] if isinstance(r.get("candidate"), int) and 1 <= r["candidate"] <= len(top)]
-    rank.sort(key=lambda r: -float(r.get("agreement") or 0))
-    if rank:
-        tables.insert(0, {"name": "The model compared the picture with the plans (verify by eye)",
-                          "head": ["Candidate", "Agreement", "Agrees", "Disagrees"],
-                          "rows": [[f"#{r['candidate']} {top[r['candidate'] - 1]['name']}", f"{float(r.get('agreement') or 0):.0%}",
-                                    "; ".join(map(str, r.get("agrees") or [])), "; ".join(map(str, r.get("disagrees") or []))]
-                                   for r in rank]})
-        out["model_pick"] = top[rank[0]["candidate"] - 1]
-    if d.get("verdict"):
-        notes.append(f"Model's verdict on the candidates: {d['verdict']}")
-
-
-def _compare_streetview(case, job, stills, tables, signals, out) -> None:
-    """Le schermate di street view aggiunte dalla persona contro la foto: la conferma finale."""
+def _compare_streetview(case, job, stills, tables, signals, notes, out) -> None:
+    """La conferma: immagini stradali (dalle API con le chiavi della persona, o caricate) contro la foto."""
     refs = {r["name"] for r in case.meta.get("inputs", []) if r.get("role") == "streetview"}
-    views = [cm.imread(p) for n, p in case.inputs("image") if n in refs]
-    if not views or not stills:
+    views = [(n, cm.imread(p)) for n, p in case.inputs("image") if n in refs]
+    if not stills:
         return
-    h = 900
-    row = [cv2.resize(x, (int(x.shape[1] * h / x.shape[0]), h)) for x in (investigator.enhance(stills[0][1]), *views[-2:])]
-    out["images"].insert(0, {"file": cm.save(case, "streetview.jpg", np.hstack(row), 2400),
-                             "caption": "Your picture (brightened) next to the street-level views you added"})
-    if vlm.backend() is None:
+    photo = investigator.enhance(stills[0][1]) if (views or streetlevel.sources()) else None
+    rows = []
+    if views:
+        job.update(0.95, "comparing with your street-level pictures")
+        for i, (name, v) in enumerate(views[-4:]):
+            n, shown = streetlevel.inliers(photo, v)
+            rows.append([name, "your screenshot", n])
+            out["images"].insert(i, {"file": cm.save(case, f"yours{i}.jpg", shown, 1800),
+                                     "caption": f"Your picture and {name}: {n} matching points"})
+    if streetlevel.sources() and out["places"]:
+        for x in streetlevel.check(case, photo, out["places"], job, notes):
+            rows.append([f"candidate #{x['candidate']}", x["source"], x["inliers"]])
+            out["images"].append({"file": x["file"], "caption": f"Candidate #{x['candidate']}: {x['inliers']} matching points"})
+    if not rows:
         return
-    job.update(0.95, "comparing with the street-level views")
-    d = investigator.compare(investigator.enhance(stills[0][1]), views[-3:], job)
-    score = max(0.0, min(1.0, float(d.get("same_place") or 0)))
-    signals.insert(0, cm.signal("Street view comparison", f"{score:.0%} same place according to the model", score,
-                                "ok" if score > 0.6 else "warn", "the final judgement is yours"))
-    tables.insert(0, {"name": "Street view against your picture", "head": ["Matches", "Differences", "Verdict"],
-                      "rows": [["; ".join(map(str, d.get("matches") or [])), "; ".join(map(str, d.get("differences") or [])),
-                                str(d.get("verdict", ""))]]})
+    rows.sort(key=lambda r: -r[2])
+    best = rows[0][2]
+    signals.insert(0, cm.signal(
+        "Street-level comparison", f"{rows[0][0]}: {best} matching points", min(1, best / streetlevel.SURE),
+        "ok" if best >= streetlevel.SURE else "warn",
+        "very likely the same thing" if best >= streetlevel.SURE else "weak: look yourself" if best > streetlevel.CHANCE else
+        "no better than chance: different light or viewpoint, or a different place — judge by eye"))
+    tables.insert(0, {"name": f"Street-level pictures against yours (chance is about {streetlevel.CHANCE})",
+                      "head": ["Picture", "Source", "Matching points"], "rows": rows})
 
 
 def _stills(files) -> list[tuple[str, np.ndarray]]:
@@ -534,7 +511,7 @@ def _picture(case, job, opt, files, signals, tables, links, scenes, notes, candi
                        f"{[o.get('text') for o in opt.get('observations') or []]}\nArea named by the investigator: "
                        f"{opt.get('area_name') or '(none)'}")
             try:
-                d = scene.ask_model([s for _, s in stills], context, list(mapsearch.KINDS), job)
+                d = scene.ask_model(context, list(mapsearch.KINDS), job)
                 if d:
                     tables.append({"name": "What the model makes of the picture (verify it)",
                                    "head": ["Place", "Confidence", "For", "Against"],
@@ -573,12 +550,13 @@ def _picture(case, job, opt, files, signals, tables, links, scenes, notes, candi
         except (requests.RequestException, RuntimeError) as e:
             notes.append(f"map search not available: {e}")
 
-    if investigation and out["places"]:
-        _check_candidates(case, job, stills, investigation, tables, notes, out)
+    for i, p in enumerate(out["places"][:4]):
+        out["images"].append({"file": cm.save(case, f"plan{i}.jpg", mapsearch.plan_view(p["lat"], p["lon"], p["bearing"])),
+                              "caption": f"Candidate #{i + 1} from above, viewing direction up: compare the layers with the picture"})
     for i, p in enumerate(out["places"][:3]):
         for l in investigator.panorama_links(p["lat"], p["lon"], p["bearing"]):
             links.insert(i * 2, {"label": f"#{i + 1} {l['label']}", "url": l["url"]})
-    _compare_streetview(case, job, stills, tables, signals, out)
+    _compare_streetview(case, job, stills, tables, signals, notes, out)
 
     r = opt.get("resection") or {}
     if len(r.get("points") or []) >= 4 and stills:
@@ -882,8 +860,7 @@ def run(case, job) -> dict:
                 + ([f"Investigator's search area: {hint[0]}, {hint[1]}, radius {radius:.0f} km"] if hint else [])
                 + ([f"Recording time (UTC): {when:%Y-%m-%d %H:%M}"] if when else [])
                 + ([f"Your earlier hypotheses: {previous.get('hypotheses')}"] if previous.get("hypotheses") else []))
-            from .reverse import blur_faces
-            frames = [blur_faces(f) for f in stills[:3]] if opt.get("llm_frames") else []
+            frames = []
             try:
                 ai = geollm.investigate(clues or "(no clue yet)", frames, opt.get("web", True), job)
             except Exception as e:  # noqa: BLE001 - senza modello restano gli indizi misurati

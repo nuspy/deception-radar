@@ -50,6 +50,8 @@ class CallLog(BaseHTTPMiddleware):
                     body = raw[:200].decode("utf-8", "replace")
         t0 = time.time()
         resp = await call_next(request)
+        if path == "/api/osint/keys" and body:
+            body = {**body, "value": "***" if body.get("value") else ""}
         if path.startswith("/api/") and not path.startswith("/api/_calls"):
             CALLS.append({"t": t0, "method": request.method, "path": path,
                           "query": dict(request.query_params), "body": body, "status": resp.status_code})

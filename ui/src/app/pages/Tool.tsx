@@ -179,7 +179,7 @@ function Options({ tool, o, set }: { tool: string; o: Record<string, any>; set: 
               onChange={(e) => put("observations")(e.target.value.split("\n").map((text) => ({ text })))} />
           </label>
         </div>
-        <Check label="Investigate by itself: brighten, find the reference objects, search the map, compare (needs a vision model on the route “Location hypotheses”)" value={!!o.investigate} onChange={put("investigate")} />
+        <Check label="Investigate by itself: brighten, find the reference objects, search the map, compare (needs a model on the route “Location hypotheses”; it gets text, not pictures)" value={!!o.investigate} onChange={put("investigate")} />
         <Check label="Match the skyline with the terrain (mountains or hills; needs the search area)" value={!!o.skyline} onChange={put("skyline")} />
         <Check label="Cut out every object to search it by picture (SAM2, about 900 MB the first time)" value={!!o.segments} onChange={put("segments")} />
         <Check label="Segment the picture and list what is in it (about 1.6 GB downloaded the first time)" value={o.scene} onChange={put("scene")} />
@@ -187,7 +187,6 @@ function Options({ tool, o, set }: { tool: string; o: Record<string, any>; set: 
         <Check label="Read signs and writings in a few frames" value={o.writings} onChange={put("writings")} />
         <Check label="Ask a model for hypotheses (route “Location hypotheses” in Settings)" value={o.llm} onChange={put("llm")} />
         {o.llm && <Check label="Let it search the web to check them" value={o.web} onChange={put("web")} />}
-        {o.llm && <Check label="Let it look at three frames, faces blurred" value={!!o.llm_frames} onChange={put("llm_frames")} />}
         <Text label="Shadow: height of the object" value={o.shadow?.height} onChange={shadow("height")} placeholder="1.0" />
         <Text label="Shadow: length of the shadow (same unit)" value={o.shadow?.length} onChange={shadow("length")} placeholder="1.7" />
         <Text label="Shadow points towards (compass degrees, if known)" value={o.shadow?.shadow_bearing} onChange={shadow("shadow_bearing")} placeholder="45" />
@@ -648,6 +647,34 @@ function NamedClues({ data, onRun }: { data: CaseData; onRun: (o: Record<string,
   );
 }
 
+const KEY_NAMES: Record<string, string> = { google_streetview: "Google Street View Static API key",
+  mapillary: "Mapillary access token", google_vision: "Google Vision API key" };
+
+/** Le chiavi dei servizi di immagini: restano sul PC, la pagina sa solo se ci sono. */
+function ImageKeys({ onError }: { onError: (m: string) => void }) {
+  const [have, setHave] = useState<Record<string, boolean>>({});
+  const [val, setVal] = useState<Record<string, string>>({});
+  useEffect(() => {
+    api.get("/api/osint/keys").then(setHave).catch(() => undefined);
+  }, []);
+  const save = (name: string) =>
+    api.put("/api/osint/keys", { name, value: val[name] || "" }).then((h) => { setHave(h); setVal({ ...val, [name]: "" }); })
+      .catch((e) => onError(e.message));
+  return (
+    <details className="card" aria-label="Image service keys">
+      <summary>Image service keys (optional)</summary>
+      <p className="muted">Street-level pictures are compared automatically when a key is there; you can always add screenshots by hand.</p>
+      {Object.entries(KEY_NAMES).map(([k, label]) => (
+        <div className="row" key={k}>
+          <input type="password" className="grow" aria-label={label} placeholder={have[k] ? `${label}: saved` : label}
+            value={val[k] || ""} onChange={(e) => setVal({ ...val, [k]: e.target.value })} />
+          <button className="btn small" onClick={() => save(k)}>{val[k] ? "Save" : have[k] ? "Remove" : "Save"}</button>
+        </div>
+      ))}
+    </details>
+  );
+}
+
 const EXPORTS = [["html", "Create html page"], ["video", "Create side-by-side video"], ["clips", "Create clips video"], ["data", "Create data package"]];
 
 function CasePage({ tool, id }: { tool: string; id: string }) {
@@ -748,6 +775,7 @@ function CasePage({ tool, id }: { tool: string; id: string }) {
           {tool === "where" && <NamedClues data={data} onRun={rerun} />}
           {tool === "where" && <Skyline data={data} onRun={rerun} />}
           {tool === "where" && <Vantage data={data} onRun={rerun} />}
+          {tool === "where" && <ImageKeys onError={(m) => toast.show(m, true)} />}
           {tool === "where" && res.media.some((m) => m.kind !== "audio") && <StreetView id={id} onDone={load} onError={(m) => toast.show(m, true)} />}
         </ResultView>
       )}

@@ -51,6 +51,26 @@ def _start(c: cases.Case) -> str:
     return jobs.start(f"osint-{c.meta['tool']}", None, {"case": c.id}, fn).id
 
 
+KEYS = ("google_streetview", "mapillary", "google_vision")
+
+
+@router.get("/keys")
+def keys():
+    """Quali chiavi dei servizi di immagini ci sono (mai il valore)."""
+    from ..llm import routing
+    return {k: bool(routing.secret(k)) for k in KEYS}
+
+
+@router.put("/keys")
+async def set_key(request: Request):
+    from ..llm import routing
+    d = await request.json()
+    if d.get("name") not in KEYS:
+        raise HTTPException(400, "unknown key")
+    routing.set_secret(d["name"], str(d.get("value") or "").strip())
+    return keys()
+
+
 @router.get("/cases")
 def list_cases(tool: str | None = None):
     return cases.listing(tool)

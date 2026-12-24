@@ -2,17 +2,16 @@
 
 - segmentazione semantica (Mask2Former su ADE20K): edifici, cielo, alberi, strade, neve, acqua, veicoli…
 - ricerca di oggetti a parole (Grounding DINO, Apache 2.0): idranti, autobus, tram, cartelli, chiese, gru…
-- un LLM con visione (facoltativo) traduce la scena in ipotesi e in vincoli da cercare sulla mappa.
+- un LLM (facoltativo) traduce quello che è stato trovato in ipotesi e in vincoli da cercare sulla mappa.
 """
 from __future__ import annotations
 
-import base64
 import threading
 
 import cv2
 import numpy as np
 
-from ..llm import router, routing
+from ..llm import router
 from . import common as cm
 
 SEG = "facebook/mask2former-swin-large-ade-semantic"
@@ -117,7 +116,7 @@ def inventory(found: list[dict]) -> dict:
 
 
 SYS = (
-    "You are an expert at geolocating photographs for open-source verification. From the pictures, the measured inventory, "
+    "You are an expert at geolocating photographs for open-source verification. From the inventory measured on the pictures, "
     "the writings and the investigator's notes, describe where this could be: architecture, building series, vehicles and "
     "transit liveries, road markings and signs, script and language, vegetation, clothing, terrain. Then turn what is seen "
     "into a map query: one anchor feature near the camera and the features that appear beyond it, with rough distances in "
@@ -128,20 +127,10 @@ SYS = (
 )
 
 
-def ask_model(stills: list[np.ndarray], context: str, kinds: list[str], job) -> dict | None:
-    """Ipotesi e vincoli dal modello con visione (i volti sono sfocati prima di mandare le immagini)."""
+def ask_model(context: str, kinds: list[str], job) -> dict | None:
+    """Ipotesi e vincoli da un LLM, a partire da quello che i rilevatori hanno trovato (solo testo)."""
     if not router.configured("geolocalizzazione"):
         return None
-    from .reverse import blur_faces
-    system = SYS.format(kinds=", ".join(kinds))
-    if routing.route("geolocalizzazione").get("mode") == "harness":
-        text, _ = router.complete("geolocalizzazione", system, context, max_tokens=2000, cancel=job.cancel)
-    else:
-        imgs = []
-        for f in stills[:4]:
-            f = blur_faces(f)
-            s = min(1.0, 1280 / max(f.shape[:2]))
-            _, buf = cv2.imencode(".jpg", cv2.resize(f, None, fx=s, fy=s), [cv2.IMWRITE_JPEG_QUALITY, 85])
-            imgs.append(base64.b64encode(buf.tobytes()).decode("ascii"))
-        text, _ = router.complete_vision("geolocalizzazione", system, context, imgs, max_tokens=2000)
+    text, _ = router.complete("geolocalizzazione", SYS.format(kinds=", ".join(kinds)), context, max_tokens=2000,
+                              cancel=job.cancel)
     return router.parse_json(text)

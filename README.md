@@ -93,7 +93,10 @@ are often missing) and similar places are common.
   the areas where they meet are ranked.
 - *Skyline*: with mountains or hills, the outline of the horizon is matched against terrain heights (tested on synthetic
   terrain only).
-- *Investigate by itself*: needs a vision model assigned to “Location hypotheses” (tested with a stand-in only).
+- *Investigate by itself*: detectors and segmentation describe the picture in text, a model assigned to “Location
+  hypotheses” (no vision needed) chooses what to search (tested with a stand-in only).
+- *Street-level comparison*: pictures from Google Street View or Mapillary (your keys) or your screenshots are matched
+  point by point. A night picture from high up against a daytime street picture does not stand out from chance.
 
 **Position from aircraft**: with three fly-bys and the time of day known within an hour, or six with no hint, the
 worldwide search found the right place in tests built on real flights (with simulated measurements). With three and
