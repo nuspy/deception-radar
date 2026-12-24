@@ -338,6 +338,7 @@ function App() {
         <div className="m-tabs" role="tablist" aria-label="Mode">
           <button role="tab" aria-selected={tab === "radar"} onClick={() => setTab("radar")}>Radar</button>
           <button role="tab" aria-selected={tab === "lips"} onClick={() => setTab("lips")}>Lip reading</button>
+          {engine && <a href={`${engine}/#/`}>All tools</a>}
         </div>
       )}
       <main style={{ paddingBottom: 110 }}>{body}</main>

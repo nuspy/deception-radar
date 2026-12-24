@@ -2,7 +2,7 @@
 
 ## In corso adesso
 
-- Niente. APK 1.1.0 da mandare al telefono quando torna in linea su Tailscale (intanto è nella release
+- APK 1.1.0 da mandare al telefono quando torna in linea su Tailscale (intanto è nella release
   v1.1.0 su GitHub).
 
 ## In coda (senza GPU)
@@ -21,6 +21,15 @@
 - Nessuna.
 
 ## Fatti
+
+- 24/12/2026 — Kit OSINT nella stessa GUI (cruscotto iniziale e menu «Tools»): fogli del
+  distruggidocumenti, scritte danneggiate, dove e quando (suoni, aerei, ombre, meteo, tue osservazioni in
+  qualsiasi momento, ipotesi di un LLM con ricerche), metadati, provenienza delle immagini, controllo di
+  falsi, cartelli e targhe (modelli di NeBuntesd), confronto di volti. Stesse uscite del radar e viste 3D.
+  Provato dalla GUI: 10 prove del kit passate; giro completo con il radar, 5 prove fallite per un blocco
+  momentaneo del motore e passate rifacendole. L'ordine automatico delle strisce è solo una partenza (si
+  finisce a mano). Le strade LLM nuove («Location hypotheses», «Damaged writing») sono da assegnare in
+  Impostazioni: provate con un agente finto, non con un LLM vero. Non ancora pubblicato su GitHub.
 
 - 17/12/2026 — I modelli di lettura labiale li scarica l'app dalle fonti degli autori, dopo che
   l'utente ne accetta i termini (pagina «Lip reading» → «Download the lip reading models»; anche
@@ -78,6 +87,10 @@
 
 ## Decisioni già prese
 
+- 24/12/2026 — Del kit richiesto non si fanno: leggere cosa uno scrive o digita (penna, tastiera del
+  telefono, rumore dei tasti) perché serve a sottrarre testi e password, e la lettura del pensiero dal
+  corpo perché non funziona. Niente ricerca di volti in rete per dare un nome a sconosciuti: i volti si
+  confrontano solo col materiale e i riferimenti caricati dall'utente.
 - 17/12/2026 — Whisper si riusa da quello già sul PC, senza scaricare.
 - 17/12/2026 — La scritta in inglese sull'inaffidabilità è sempre presente, nella GUI e in ogni uscita.
 - 17/12/2026 — L'aspetto dell'analisi segue i due screenshot in `docs/`.

@@ -15,6 +15,14 @@ Models (downloaded, not in the repository)
 - WavLM base-plus-sv (Microsoft), via Hugging Face ......... see the model card
   https://huggingface.co/microsoft/wavlm-base-plus-sv
 - Silero VAD (bundled in the silero-vad package) .......................... MIT
+- YuNet face detection model, OpenCV Zoo .................................. MIT
+- YOLOv9-t licence plate detector (ankandrew/open-image-models) ............ MIT
+- CCT plate reader (ankandrew/fast-plate-ocr) .............................. MIT
+- PP-OCR models bundled with rapidocr-onnxruntime .......................... Apache-2.0
+- Audio Spectrogram Transformer, MIT/ast-finetuned-audioset (optional) ..... BSD-3-Clause
+- haywoodsloan/ai-image-detector-deploy (optional) ......................... Apache-2.0
+- prithivMLmods/Deep-Fake-Detector-v2-Model (optional) ..................... Apache-2.0
+- Coastlines: Natural Earth 1:110m (radar/assets/land110.json) ............. public domain
 
 Lip reading (optional; downloaded by the user from the authors into third_party/, from the app or tools/install_lipreading.py)
 -------------------------------------------------------------------------------------------
@@ -35,6 +43,8 @@ Python packages
 - torch (PyTorch) .......................................................... BSD-3-Clause
 - transformers ............................................................. Apache-2.0
 - onnxruntime .............................................................. MIT
+- rapidocr-onnxruntime ..................................................... Apache-2.0
+- piexif, Pillow ....................................................... MIT / MIT-CMU
 - praat-parselmouth (includes Praat) ....................................... GPL-3.0
 - silero-vad ............................................................... MIT
 - numpy, scipy, lxml, flask, websockets .................................... BSD

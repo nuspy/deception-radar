@@ -8,6 +8,8 @@ import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import "../app/styles.css";
 import "./report.css";
+import "../osint/osint.css";
+import { ResultView, type OsintResult } from "../osint/Result";
 import { useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Timeline } from "../core/timeline";
@@ -112,6 +114,30 @@ function Report({ data, video }: { data: TimelineJSON; video: string }) {
   );
 }
 
-const data = (window as any).RADAR_DATA as TimelineJSON;
-const video = ((window as any).RADAR_VIDEO as string) || "original.mp4";
-createRoot(document.getElementById("root")!).render(<Report data={data} video={video} />);
+function OsintReport({ data }: { data: { result: OsintResult; name: string; tool: string } }) {
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <BrandMark />
+        <span>
+          <span className="brand-name">{data.name}</span>
+          <br />
+          <span className="brand-sub">DECEPTION RADAR · {data.tool.toUpperCase()}</span>
+        </span>
+      </header>
+      <main>
+        <ResultView res={data.result} fileUrl={(f) => f} />
+      </main>
+      <Disclaimer text={data.result.disclaimer} />
+    </div>
+  );
+}
+
+const osint = (window as any).RADAR_OSINT;
+const root = createRoot(document.getElementById("root")!);
+if (osint) root.render(<OsintReport data={osint} />);
+else {
+  const data = (window as any).RADAR_DATA as TimelineJSON;
+  const video = ((window as any).RADAR_VIDEO as string) || "original.mp4";
+  root.render(<Report data={data} video={video} />);
+}

@@ -33,7 +33,7 @@ export function Sessions() {
         <label className="check"><input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} /> Only with flagged claims</label>
       </div>
       {rows == null ? <p className="muted">Loading…</p> : list.length === 0 ? (
-        <p className="muted">No sessions yet. <a href="#/">Start an analysis</a>.</p>
+        <p className="muted">No sessions yet. <a href="#/radar">Start an analysis</a>.</p>
       ) : (
         <div className="sess-list">
           {list.map((s) => (

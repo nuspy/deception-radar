@@ -852,6 +852,9 @@ async def review_publish(run: str, request: Request):
     return {"ok": True, "path": str(base / "review.md"), "flagged": len(flagged)}
 
 
+from ..osint.api import router as osint_router  # noqa: E402
+app.include_router(osint_router)
+
 # l'ordine conta: /llm va montato prima della GUI, che prende tutto il resto
 _mount_llmswitch()
 

@@ -61,6 +61,30 @@ Rules of the analysis:
 - **Baseline**: for files, the whole video of the person, per context, built before any claim is judged;
   live, it grows claim by claim.
 
+## OSINT kit
+
+The same interface has a dashboard and a “Tools” menu with verification tools next to the radar. Each one gives a
+status, signals, findings on the material, a 3D reconstruction to check by eye, and the same outputs (HTML page,
+side-by-side video, clips, data package). Everything they say is a lead for a person to verify, not evidence.
+
+| Tool | What it does |
+|---|---|
+| Shredded pages | Puts strips or confetti back together from a scan; you lock the pairs that read well and it solves the rest |
+| Damaged writing | Faded, stained, burnt or blurred text: enhanced versions, readings, optional guesses of a model in [brackets] |
+| Where & when | Sounds, mains hum, aircraft fly-by (Doppler) with flight tracks, shadows and sun, recorded weather, your observations, optional model hypotheses with web searches |
+| Metadata | Device, time, place and software a photo or video declares |
+| Image provenance | Key frames for reverse search engines, matches with the material on this PC, differences between versions |
+| Media forensics | Noise, error level, copied areas, spectrum, optional neural detectors |
+| Signs & plates | Signs and number plates, confirmed across frames |
+| Face cross-reference | Finds the people of your reference photos in your videos; it does not search faces on the web |
+
+Sound recognition (about 350 MB) and the neural detectors (about 1 GB) are downloaded from Hugging Face the first
+time you tick them. Optional network calls, only when ticked: open-meteo.com (weather), web search (model
+hypotheses). The LLM routes “Location hypotheses” and “Damaged writing” are in Settings.
+
+The automatic order of shredded strips is a starting point: many cuts fall between letters and leave no clue, so
+expect to finish it by hand.
+
 ## Requirements
 
 - **Windows 10 or 11** (window and app-audio capture are Windows-only; file, link and webcam analysis

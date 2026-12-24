@@ -107,12 +107,12 @@ def test(tid: str, title: str, what: str, look: str, slow: bool = False):
 @test("T01", "Home page and engine", "Opened the GUI, read the engine state.",
       "Sources visible and readable; nothing cut off; disclaimer at the bottom.")
 def t_home(run: Run, page, mob):
-    page.goto(BASE + "/#/")
+    page.goto(BASE + "/#/radar")
     page.wait_for_selector("text=What should Argus watch?")
     h = requests.get(BASE + "/api/health", timeout=10).json()
     check(h["whisper"]["available"], "Whisper non disponibile")
     check(page.locator(".disclaimer").inner_text().find("must not be considered evidence") >= 0, "avviso assente")
-    mob.goto(BASE + "/#/")
+    mob.goto(BASE + "/#/radar")
     mob.wait_for_selector("text=What should Argus watch?")
     return {"images": [run.shot(page, "T01_home"), run.shot(mob, "T01_home_mobile", True)],
             "details": f"GPU {h['gpu']}, Whisper {h['whisper']['model']}"}
@@ -121,7 +121,7 @@ def t_home(run: Run, page, mob):
 @test("T02", "Video file from the GUI", "Chose testdata/clip60.mp4 in “Video file”; Argus analysed it.",
       "The console shows the face mesh on the video, the radar circle and the signals.")
 def t_upload(run: Run, page, mob):
-    page.goto(BASE + "/#/")
+    page.goto(BASE + "/#/radar")
     t0 = time.time()
     page.locator("input[type=file]").first.set_input_files(str(TESTDATA / "clip60.mp4"))
     up = run.find_call(t0, "PUT", "/api/upload", 60)
@@ -329,7 +329,7 @@ def t_subject(run: Run, page, mob):
       "Live console: mesh follows the face, ANALYSING card changes, verdicts appear; the session is saved.", slow=True)
 def t_webcam(run: Run, page, mob, cam_page=None):
     p = cam_page
-    p.goto(BASE + "/#/")
+    p.goto(BASE + "/#/radar")
     t0 = time.time()
     p.get_by_role("button", name="Start live analysis").click()
     offer = run.find_call(t0, "POST", "/api/live/offer", 30)
@@ -365,7 +365,7 @@ def t_window(run: Run, page, mob):
                              str(TESTDATA / "clip60.mp4")])
     try:
         time.sleep(3)
-        page.goto(BASE + "/#/")
+        page.goto(BASE + "/#/radar")
         page.get_by_role("button", name="Choose a window").click()
         btn = page.locator(".win-item", has_text="E2E player").first
         btn.wait_for(timeout=10000)
@@ -780,6 +780,11 @@ document.getElementById('pub').onclick = async () => {{
 
 # prove che chiamano LLM o agenti (altre notizie via TaDaMoo, plausibilità)
 NEEDS_LLM = {"T16", "T20"}
+
+
+from osint_tests import register as _register_osint  # noqa: E402
+
+_register_osint(test, check, Fail, BASE)
 
 
 def ensure_server(no_llm: bool = False) -> None:

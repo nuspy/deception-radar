@@ -14,6 +14,7 @@ requires-python = ">=3.10"
 dependencies = [
     "numpy", "scipy", "opencv-python", "av", "mediapipe", "openai-whisper", "torch",
     "transformers", "onnxruntime", "praat-parselmouth", "librosa", "soundfile",
+    "rapidocr-onnxruntime", "piexif", "pillow",
     "fastapi", "uvicorn", "websockets", "aiortc", "a2wsgi", "flask", "requests",
     "ddgs", "lxml", "yt-dlp[default]", "playwright",
     "windows-capture; sys_platform == 'win32'",

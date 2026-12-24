@@ -1,0 +1,610 @@
+// La pagina di uno strumento del kit: modulo di ingresso, casi già fatti, risultato con le correzioni
+// a mano (ordine delle strisce, nomi delle identità, misura dell'ombra) e le uscite.
+import { useCallback, useEffect, useState } from "react";
+import { api, url, type SessionRow } from "../api";
+import { go } from "../router";
+import { TOOLS } from "../tools";
+import { fmtDate, fmtSize, useToast } from "../components/common";
+import { ResultView, type OsintResult } from "../../osint/Result";
+import type { CaseRow } from "./Dashboard";
+
+interface Job { id: string; state: string; progress: number; message: string; error: string | null }
+interface CaseData { id: string; name: string; status: string; error?: string | null; job: Job | null;
+  options: Record<string, any>; result: OsintResult | null; exports: { name: string; size: number }[] }
+
+const ACCEPT: Record<string, string> = {
+  shred: "image/*", damaged: "image/*,video/*", where: "video/*,audio/*,image/*", meta: "image/*,video/*,audio/*", reverse: "image/*,video/*",
+  forensics: "image/*,video/*", ocr: "image/*,video/*", faces: "image/*,video/*",
+};
+const HINT: Record<string, string> = {
+  shred: "Scans or photos of the pieces, laid out on a plain background that contrasts with the paper, not touching each other.",
+  damaged: "One or more photos, or a short video, of the same writing. Several shots are combined.",
+  where: "A video or audio recording; add a picture or a video to measure a shadow.",
+  meta: "Original files say much more than copies from a chat or a social network.",
+  reverse: "One picture or video; two pictures are also compared with each other.",
+  forensics: "The best copy you have: every recompression hides traces and adds false ones.",
+  ocr: "A video (every frame is read) or photos.",
+  faces: "The videos or photos to search. Reference photos go in their own box.",
+};
+const SESSIONS_OK = ["forensics", "ocr", "faces", "reverse", "meta", "where"];
+const DEFAULTS: Record<string, Record<string, any>> = {
+  shred: { mode: "auto", flips: true },
+  damaged: { stack: true, llm: false },
+  where: { sounds: true, language: true, writings: true, llm: false, web: true, shadow: {}, observations: [] },
+  reverse: { blur_faces: true },
+  forensics: { models: false },
+  ocr: { texts: true, plates: true, every: 0.5 },
+  faces: { every: 0.5 },
+  meta: {},
+};
+
+function FilePick({ label, accept, files, onChange, help }: { label: string; accept: string; files: File[];
+  onChange: (f: File[]) => void; help?: string }) {
+  return (
+    <div className="field">
+      <label>
+        {label}
+        <input type="file" multiple accept={accept}
+          onChange={(e) => {
+            onChange([...files, ...Array.from(e.target.files || [])]);
+            e.target.value = "";
+          }} />
+      </label>
+      {help && <span className="help">{help}</span>}
+      {files.length > 0 && (
+        <ul className="file-list">
+          {files.map((f, i) => (
+            <li key={i}>
+              <span>{f.name} <span className="muted mono">{fmtSize(f.size)}</span></span>
+              <button type="button" className="btn small ghost" onClick={() => onChange(files.filter((_, k) => k !== i))}
+                aria-label={`Remove ${f.name}`}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Check({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+function Text({ label, value, onChange, type = "text", placeholder }: { label: string; value: any;
+  onChange: (v: string) => void; type?: string; placeholder?: string }) {
+  return (
+    <div className="field">
+      <label>
+        {label}
+        <input type={type} value={value ?? ""} placeholder={placeholder} inputMode={type === "text" && placeholder ? "decimal" : undefined}
+          onChange={(e) => onChange(e.target.value)} />
+      </label>
+    </div>
+  );
+}
+
+function Options({ tool, o, set }: { tool: string; o: Record<string, any>; set: (v: Record<string, any>) => void }) {
+  const put = (k: string) => (v: any) => set({ ...o, [k]: v });
+  const shadow = (k: string) => (v: any) => set({ ...o, shadow: { ...(o.shadow || {}), [k]: v } });
+  if (tool === "shred")
+    return (
+      <>
+        <div className="field">
+          <label>
+            Cut type
+            <select value={o.mode} onChange={(e) => put("mode")(e.target.value)}>
+              <option value="auto">Recognise it</option>
+              <option value="strips">Strips</option>
+              <option value="crosscut">Cross-cut (confetti)</option>
+            </select>
+          </label>
+        </div>
+        <Check label="Some strips may be upside down" value={o.flips} onChange={put("flips")} />
+      </>
+    );
+  if (tool === "damaged")
+    return (
+      <>
+        <Check label="Combine several photos or frames of the same text" value={o.stack} onChange={put("stack")} />
+        <Check label="Ask a model for the missing parts (marked as guesses)" value={o.llm} onChange={put("llm")} />
+        {o.llm && <Text label="What you know about this writing" value={o.known} onChange={put("known")} />}
+      </>
+    );
+  if (tool === "reverse")
+    return <Check label="Blur faces in the frames to search (the search is for the scene's origin)" value={o.blur_faces} onChange={put("blur_faces")} />;
+  if (tool === "forensics")
+    return <Check label="Use the neural detectors (about 1 GB downloaded from Hugging Face the first time)" value={o.models} onChange={put("models")} />;
+  if (tool === "ocr" || tool === "faces")
+    return (
+      <>
+        {tool === "ocr" && <Check label="Signs and writings" value={o.texts} onChange={put("texts")} />}
+        {tool === "ocr" && <Check label="Number plates" value={o.plates} onChange={put("plates")} />}
+        <div className="field">
+          <label>
+            Look at one frame every
+            <select value={o.every} onChange={(e) => put("every")(Number(e.target.value))}>
+              <option value={0.2}>0.2 seconds (thorough)</option>
+              <option value={0.5}>0.5 seconds</option>
+              <option value={1}>1 second</option>
+              <option value={3}>3 seconds (long videos)</option>
+            </select>
+          </label>
+        </div>
+      </>
+    );
+  if (tool === "where")
+    return (
+      <>
+        <Text label="Date and time of the first second (UTC)" type="datetime-local" value={o.when} onChange={put("when")} />
+        <Check label="The time is unknown (only the date is right): find the time from the shadow" value={!!o.time_unknown} onChange={put("time_unknown")} />
+        <Text label="Search area: latitude" value={o.lat} onChange={put("lat")} placeholder="47.50" />
+        <Text label="Search area: longitude" value={o.lon} onChange={put("lon")} placeholder="19.05" />
+        <Text label="Search area: radius km" value={o.radius_km} onChange={put("radius_km")} placeholder="300" />
+        <div className="field">
+          <label>
+            Weather seen in the scene
+            <select value={o.weather || ""} onChange={(e) => put("weather")(e.target.value)}>
+              <option value="">Not used</option>
+              <option value="sunny">Sunny</option>
+              <option value="overcast">Overcast</option>
+              <option value="rain">Raining</option>
+              <option value="snow">Snowing</option>
+            </select>
+          </label>
+        </div>
+        <Check label="Compare with the recorded weather (sends coordinates and date to open-meteo.com)" value={!!o.weather_lookup} onChange={put("weather_lookup")} />
+        <Check label="Recognise sounds (350 MB downloaded from Hugging Face the first time)" value={o.sounds} onChange={put("sounds")} />
+        <Check label="There is an aircraft passing: measure the Doppler fly-by" value={!!o.aircraft} onChange={put("aircraft")} />
+        <Check label="Detect the spoken language" value={o.language} onChange={put("language")} />
+        <div className="field wide">
+          <label>
+            What you already know (one clue per line)
+            <textarea value={(o.observations || []).map((x: { text: string }) => x.text).join("\n")}
+              placeholder={"Cars drive on the left\nThe church bell rings every quarter\nI think it is near a river"}
+              onChange={(e) => put("observations")(e.target.value.split("\n").map((text) => ({ text })))} />
+          </label>
+        </div>
+        <Check label="Read signs and writings in a few frames" value={o.writings} onChange={put("writings")} />
+        <Check label="Ask a model for hypotheses (route “Location hypotheses” in Settings)" value={o.llm} onChange={put("llm")} />
+        {o.llm && <Check label="Let it search the web to check them" value={o.web} onChange={put("web")} />}
+        {o.llm && <Check label="Let it look at three frames, faces blurred" value={!!o.llm_frames} onChange={put("llm_frames")} />}
+        <Text label="Shadow: height of the object" value={o.shadow?.height} onChange={shadow("height")} placeholder="1.0" />
+        <Text label="Shadow: length of the shadow (same unit)" value={o.shadow?.length} onChange={shadow("length")} placeholder="1.7" />
+        <Text label="Shadow points towards (compass degrees, if known)" value={o.shadow?.shadow_bearing} onChange={shadow("shadow_bearing")} placeholder="45" />
+      </>
+    );
+  return null;
+}
+
+function NewCase({ tool, onError }: { tool: string; onError: (m: string) => void }) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [refs, setRefs] = useState<File[]>([]);
+  const [tracks, setTracks] = useState<File[]>([]);
+  const [name, setName] = useState("");
+  const [options, setOptions] = useState<Record<string, any>>(DEFAULTS[tool]);
+  const [sessions, setSessions] = useState<SessionRow[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (SESSIONS_OK.includes(tool)) api.get("/api/sessions").then((s: SessionRow[]) => setSessions(s.filter((x) => x.status === "done"))).catch(() => undefined);
+  }, [tool]);
+
+  const run = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!files.length && !picked.length) return onError("Add at least one file.");
+    if (tool === "faces" && !refs.length) return onError("Add at least one reference photo.");
+    try {
+      const inputs: Record<string, unknown>[] = [];
+      for (const [list, role] of [[refs, "reference"], [files, null], [tracks, null]] as const) {
+        for (const f of list) {
+          setBusy(`Uploading ${f.name}…`);
+          const up = await api.upload(f, (p) => setBusy(`Uploading ${f.name} ${Math.round(p * 100)}%`));
+          inputs.push({ path: up.path, name: up.name, role });
+        }
+      }
+      for (const s of picked) inputs.push({ session: s });
+      setBusy("Starting…");
+      const r = await api.post("/api/osint/cases", { tool, name, inputs, options });
+      go(`t/${tool}/${r.id}`);
+    } catch (err: any) {
+      onError(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <form className="card tool-form" onSubmit={run}>
+      {tool === "faces" && (
+        <div className="wide">
+          <FilePick label="Reference photos" accept="image/*" files={refs} onChange={setRefs}
+            help="One photo or more; a photo may show several people: each becomes an identity, matched across the photos." />
+        </div>
+      )}
+      <div className="wide">
+        <FilePick label={tool === "faces" ? "Videos and photos to search" : "Files"} accept={ACCEPT[tool]} files={files} onChange={setFiles} help={HINT[tool]} />
+      </div>
+      {SESSIONS_OK.includes(tool) && sessions.length > 0 && (
+        <div className="field wide">
+          <label>
+            Add a video already analysed by the radar
+            <select value="" onChange={(e) => e.target.value && !picked.includes(e.target.value) && setPicked([...picked, e.target.value])}>
+              <option value="">Choose…</option>
+              {sessions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </label>
+          <ul className="file-list">
+            {picked.map((id) => (
+              <li key={id}>
+                <span>{sessions.find((s) => s.id === id)?.name}</span>
+                <button type="button" className="btn small ghost" onClick={() => setPicked(picked.filter((x) => x !== id))}>Remove</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {tool === "where" && (
+        <div className="wide">
+          <FilePick label="Flight tracks (CSV, optional)" accept=".csv,text/csv" files={tracks} onChange={setTracks}
+            help="Columns time, lat, lon, alt (metres) or alt_ft, callsign: from your own ADS-B receiver or an export of a flight tracking site." />
+        </div>
+      )}
+      <Options tool={tool} o={options} set={setOptions} />
+      <div className="wide"><Text label="Case name (optional)" value={name} onChange={setName} /></div>
+      <div className="wide row">
+        <button className="btn primary" disabled={!!busy}>Run analysis</button>
+        {busy && <span className="muted" role="status">{busy}</span>}
+      </div>
+    </form>
+  );
+}
+
+/** Misura di un'ombra con tre tocchi sull'immagine: piede dell'oggetto, cima, punta dell'ombra. */
+function useShadowMarks(data: CaseData | null) {
+  const [on, setOn] = useState(false);
+  const [pts, setPts] = useState<number[][]>([]);
+  const image = data?.result?.media.find((m) => m.kind === "image");
+  const [size, setSize] = useState<[number, number]>([1, 1]);
+  useEffect(() => {
+    if (!image || !data) return;
+    const i = new Image();
+    i.onload = () => setSize([i.naturalWidth, i.naturalHeight]);
+    i.src = url(`/api/osint/cases/${data.id}/files/${image.file}`);
+  }, [image?.file, data?.id]);
+  const dist = (a: number[], b: number[]) => Math.hypot((a[0] - b[0]) * size[0], (a[1] - b[1]) * size[1]);
+  const measure = pts.length === 3 ? { height: Math.round(dist(pts[0], pts[1])), length: Math.round(dist(pts[0], pts[2])) } : null;
+  return { on, setOn, pts, setPts, measure, image };
+}
+
+function ShredEditor({ data, onDone, onError }: { data: CaseData; onDone: () => void; onError: (m: string) => void }) {
+  const res = data.result!;
+  const ordered = () => [...res.layout!].sort((a, b) => a.row - b.row || a.col - b.col);
+  const [layout, setLayout] = useState(ordered);
+  const [locks, setLocks] = useState<number[][]>(res.locks || []);
+  const [open, setOpen] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setLayout(ordered());
+    setLocks(res.locks || []);
+  }, [res]);
+  const strips = res.mode === "strips";
+  const src = (i: number) => url(`/api/osint/cases/${data.id}/files/${res.pieces![i]}`);
+  const locked = (a: number, b: number) => locks.some((l) => l[0] === a && l[1] === b);
+  const lock = (a: number, b: number) =>
+    setLocks(locked(a, b) ? locks.filter((l) => !(l[0] === a && l[1] === b)) : [...locks.filter((l) => l[0] !== a && l[1] !== b), [a, b]]);
+  const move = (k: number, d: number) => {
+    const j = k + d;
+    if (j < 0 || j >= layout.length) return;
+    const next = layout.map((x) => ({ ...x }));
+    // si scambiano i pezzi, le caselle della griglia restano dove sono
+    [next[k].i, next[j].i] = [next[j].i, next[k].i];
+    [next[k].flip, next[j].flip] = [next[j].flip, next[k].flip];
+    setLayout(next);
+  };
+  /** Mette il pezzo `i` subito dopo quello in posizione `k` e blocca la coppia. */
+  const putNext = (k: number, i: number, flip: boolean) => {
+    const seq = layout.map((x) => ({ i: x.i, flip: x.flip })).filter((x) => x.i !== i);
+    const at = seq.findIndex((x) => x.i === layout[k].i);
+    seq.splice(at + 1, 0, { i, flip });
+    setLayout(layout.map((slot, n) => ({ ...slot, ...seq[n] })));
+    if (!locked(layout[k].i, i)) lock(layout[k].i, i);
+    setOpen(null);
+  };
+  const send = async (solve: boolean) => {
+    setBusy(true);
+    try {
+      await api.post(`/api/osint/cases/${data.id}/order`, { layout, locks, solve });
+      onDone();
+    } catch (e: any) {
+      onError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cur = open != null ? layout[open] : null;
+  return (
+    <section className="card" aria-label="Correct the order">
+      <div className="eyebrow">Correct the order by hand</div>
+      {strips && <p className="muted">Tap a strip to see its likely neighbours. Lock the pairs that read well, then let Argus arrange the rest.</p>}
+      <div className="pieces">
+        {layout.map((x, k) => (
+          <div className="piece" key={x.i} data-piece={x.i}>
+            <button className="piece-img" onClick={() => setOpen(open === k ? null : k)} aria-expanded={open === k}
+              aria-label={`Likely neighbours of piece ${x.i + 1}`} disabled={!strips}>
+              <img src={src(x.i)} alt={`Piece ${x.i + 1}`} className={x.flip ? "flipped" : ""} />
+            </button>
+            <span className="mono muted">{k + 1}</span>
+            <div className="row">
+              <button className="btn small" onClick={() => move(k, -1)} aria-label={`Move piece ${x.i + 1} earlier`}>←</button>
+              <button className="btn small" onClick={() => setLayout(layout.map((y, i) => (i === k ? { ...y, flip: !y.flip } : y)))}
+                aria-label={`Turn piece ${x.i + 1} upside down`}>↻</button>
+              <button className="btn small" onClick={() => move(k, 1)} aria-label={`Move piece ${x.i + 1} later`}>→</button>
+            </div>
+            {strips && k < layout.length - 1 && (
+              <button className="btn small" aria-pressed={locked(x.i, layout[k + 1].i)} onClick={() => lock(x.i, layout[k + 1].i)}>
+                {locked(x.i, layout[k + 1].i) ? "Locked to next" : "Lock to next"}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      {cur && res.neighbours && (
+        <div aria-label="Likely neighbours">
+          <p className="muted">Likely right neighbours of piece {cur.i + 1}:</p>
+          <div className="pieces">
+            {(res.neighbours[`${cur.i}:${cur.flip ? 1 : 0}`] || []).map(([i, f]) => (
+              <div className="piece" key={`${i}-${f}`}>
+                <div className="pair">
+                  <img src={src(cur.i)} alt="" className={cur.flip ? "flipped" : ""} />
+                  <img src={src(i)} alt={`Piece ${i + 1}`} className={f ? "flipped" : ""} />
+                </div>
+                <button className="btn small" onClick={() => putNext(open!, i, !!f)}>Put {i + 1} next</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="row">
+        <button className="btn primary" disabled={busy} onClick={() => send(false)}>
+          {busy ? "Rebuilding the page…" : "Rebuild with this order"}
+        </button>
+        {strips && <button className="btn" disabled={busy} onClick={() => send(true)}>Keep the locked pairs and solve the rest</button>}
+      </div>
+    </section>
+  );
+}
+
+function Identities({ data, onRun }: { data: CaseData; onRun: (o: Record<string, any>) => void }) {
+  const ids = data.result!.identities!;
+  const [names, setNames] = useState<Record<string, string>>({});
+  return (
+    <section className="card" aria-label="Identities">
+      <div className="eyebrow">Identities from the reference photos</div>
+      <div className="pieces">
+        {ids.map((i) => (
+          <div className="piece" key={i.id}>
+            <img src={url(`/api/osint/cases/${data.id}/files/${i.image}`)} alt={i.name} />
+            <input type="text" aria-label={`Name of ${i.name}`} value={names[i.id] ?? i.name} onChange={(e) => setNames({ ...names, [i.id]: e.target.value })} />
+            <span className="muted">in {i.photos.join(", ")}</span>
+          </div>
+        ))}
+      </div>
+      <button className="btn" onClick={() => onRun({ names: { ...(data.options.names || {}), ...names } })}>Save names and search again</button>
+    </section>
+  );
+}
+
+/** Le osservazioni della persona e i suggerimenti, aggiungibili in qualsiasi momento: poi si ricerca di nuovo. */
+function Clues({ data, onRun }: { data: CaseData; onRun: (o: Record<string, any>) => void }) {
+  const o = data.options;
+  const [list, setList] = useState<{ text: string; at?: number }[]>((o.observations || []).filter((x: any) => x.text.trim()));
+  const [text, setText] = useState("");
+  const [area, setArea] = useState({ lat: o.lat ?? "", lon: o.lon ?? "", radius_km: o.radius_km ?? "" });
+  const [llm, setLlm] = useState(!!o.llm);
+  const [web, setWeb] = useState(o.web !== false);
+  const add = () => {
+    if (!text.trim()) return;
+    setList([...list, { text: text.trim(), at: Date.now() / 1000 }]);
+    setText("");
+  };
+  const questions: string[] = (data.result as any)?.ai?.questions || [];
+  return (
+    <section className="card" aria-label="Your clues">
+      <div className="eyebrow">Your clues and hints</div>
+      {questions.length > 0 && (
+        <p className="muted">The model asks: {questions.join(" · ")}</p>
+      )}
+      <ul className="file-list">
+        {list.map((x, i) => (
+          <li key={i}>
+            <span>{x.text}</span>
+            <button className="btn small ghost" onClick={() => setList(list.filter((_, k) => k !== i))} aria-label={`Remove “${x.text}”`}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        <input type="text" className="grow" aria-label="New observation" value={text} placeholder="What you noticed or know"
+          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())} />
+        <button className="btn" onClick={add}>Add observation</button>
+      </div>
+      <div className="tool-form">
+        <Text label="Search area: latitude" value={area.lat} onChange={(v) => setArea({ ...area, lat: v })} placeholder="47.50" />
+        <Text label="Search area: longitude" value={area.lon} onChange={(v) => setArea({ ...area, lon: v })} placeholder="19.05" />
+        <Text label="Search area: radius km" value={area.radius_km} onChange={(v) => setArea({ ...area, radius_km: v })} placeholder="300" />
+        <Check label="Ask the model for hypotheses" value={llm} onChange={setLlm} />
+        {llm && <Check label="Let it search the web" value={web} onChange={setWeb} />}
+      </div>
+      <button className="btn primary" onClick={() => {
+        const all = text.trim() ? [...list, { text: text.trim(), at: Date.now() / 1000 }] : list;
+        onRun({ observations: all, ...area, llm, web });
+      }}>Search again with these clues</button>
+    </section>
+  );
+}
+
+const EXPORTS = [["html", "Create html page"], ["video", "Create side-by-side video"], ["clips", "Create clips video"], ["data", "Create data package"]];
+
+function CasePage({ tool, id }: { tool: string; id: string }) {
+  const [data, setData] = useState<CaseData | null>(null);
+  const [jobs, setJobs] = useState<Record<string, Job>>({});
+  const toast = useToast();
+  const load = useCallback(() => api.get(`/api/osint/cases/${id}`).then(setData).catch((e) => toast.show(e.message, true)), [id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(() => {
+    if (!data?.job) return;
+    const t = setTimeout(load, 1000);
+    return () => clearTimeout(t);
+  }, [data, load]);
+
+  const marks = useShadowMarks(data);
+
+  const rerun = async (options: Record<string, any>) => {
+    try {
+      await api.post(`/api/osint/cases/${id}/run`, { options });
+      load();
+    } catch (e: any) {
+      toast.show(e.message, true);
+    }
+  };
+
+  const make = async (kind: string) => {
+    try {
+      const { job } = await api.post(`/api/osint/cases/${id}/exports`, { kind });
+      const poll = async () => {
+        const j: Job = await api.get(`/api/jobs/${job}`);
+        setJobs((x) => ({ ...x, [kind]: j }));
+        if (j.state === "queued" || j.state === "running") setTimeout(poll, 800);
+        else if (j.state === "done") load();
+        else toast.show(j.error || "export failed", true);
+      };
+      poll();
+    } catch (e: any) {
+      toast.show(e.message, true);
+    }
+  };
+
+  if (!data) return <>{toast.el}<p className="muted">Loading…</p></>;
+  const res = data.result;
+  const video = res?.media.some((m) => m.kind === "video");
+  const fileUrl = (f: string) => url(`/api/osint/cases/${id}/files/${f}`);
+  return (
+    <>
+      {toast.el}
+      <div className="console-head">
+        <h1 className="grow">{data.name}</h1>
+        <a className="btn small" href={`#/t/${tool}`}>New case</a>
+        {!data.job && <button className="btn small" onClick={() => rerun({})}>Run again</button>}
+        <button className="btn small danger" disabled={!!data.job}
+          onClick={async () => {
+            await api.del(`/api/osint/cases/${id}`);
+            go(`t/${tool}`);
+          }}>Delete</button>
+      </div>
+      {data.job && (
+        <div className="card" role="status">
+          <div className="row"><span className="grow">{data.job.message || "working…"}</span><span className="mono">{Math.round(data.job.progress * 100)}%</span></div>
+          <div className="bar"><span style={{ width: `${data.job.progress * 100}%` }} /></div>
+        </div>
+      )}
+      {!data.job && data.status === "error" && <p className="error" role="alert">{data.error}</p>}
+      {res && !data.job && (
+        <ResultView key={data.id + JSON.stringify([res.layout || null, res.version || 0]) + (res.identities?.map((i) => i.name).join() || "")}
+          res={res} fileUrl={fileUrl}
+          onPick={marks.on ? (x, y) => marks.pts.length < 3 && marks.setPts([...marks.pts, [x, y]]) : undefined}
+          marks={tool === "where" && marks.image ? (
+            <div className="card">
+              <div className="row">
+                <button className="btn small" aria-pressed={marks.on} onClick={() => { marks.setOn(!marks.on); marks.setPts([]); }}>
+                  {marks.on ? "Cancel measuring" : "Measure a shadow on the picture"}
+                </button>
+                {marks.on && !marks.measure && (
+                  <span role="status">Tap {["the foot of an upright object", "its top", "the tip of its shadow"][marks.pts.length]}.</span>
+                )}
+                {marks.measure && (
+                  <>
+                    <span className="mono">height {marks.measure.height}px · shadow {marks.measure.length}px</span>
+                    <button className="btn primary small" onClick={() => {
+                      marks.setOn(false);
+                      rerun({ shadow: { ...(data.options.shadow || {}), ...marks.measure } });
+                    }}>Use this measure</button>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : undefined}>
+          {res.layout && <ShredEditor data={data} onDone={load} onError={(m) => toast.show(m, true)} />}
+          {res.identities && <Identities data={data} onRun={rerun} />}
+          {tool === "where" && <Clues data={data} onRun={rerun} />}
+        </ResultView>
+      )}
+      {res && !data.job && (
+        <section className="card" aria-label="Verify and export">
+          <div className="eyebrow">Outputs</div>
+          <div className="row">
+            {EXPORTS.filter(([k]) => video || (k !== "video" && k !== "clips")).map(([k, label]) => (
+              <button key={k} className="btn" disabled={jobs[k]?.state === "running"} onClick={() => make(k)}>
+                {jobs[k]?.state === "running" ? `${label} ${Math.round(jobs[k].progress * 100)}%` : label}
+              </button>
+            ))}
+          </div>
+          <ul className="file-list">
+            {data.exports.map((e) => (
+              <li key={e.name}>
+                <a href={url(`/api/osint/cases/${id}/exports/${e.name}`)} target="_blank" rel="noreferrer">{e.name}</a>
+                <span className="muted mono">{fmtSize(e.size)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
+export function ToolPage({ tool, id }: { tool: string; id?: string }) {
+  const info = TOOLS.find((t) => t.id === tool);
+  const [cases, setCases] = useState<CaseRow[]>([]);
+  const toast = useToast();
+  useEffect(() => {
+    if (!id) api.get(`/api/osint/cases?tool=${tool}`).then(setCases).catch(() => undefined);
+  }, [tool, id]);
+  if (!info || !DEFAULTS[tool]) return <p>Unknown tool. <a href="#/">Back to the dashboard</a></p>;
+  return (
+    <>
+      {toast.el}
+      <span className="eyebrow">{info.name}</span>
+      {id ? (
+        <CasePage key={id} tool={tool} id={id} />
+      ) : (
+        <>
+          <h1 className="h-page">{info.name}</h1>
+          <p className="lede">{info.text}</p>
+          <NewCase key={tool} tool={tool} onError={(m) => toast.show(m, true)} />
+          {cases.length > 0 && (
+            <section aria-label="Previous cases">
+              <h2 className="eyebrow dash-group">Previous cases</h2>
+              <div className="sess-list">
+                {cases.map((c) => (
+                  <a key={c.id} className="card sess" href={`#/t/${tool}/${c.id}`}>
+                    <span className="sess-name">{c.name}</span>
+                    <span className="pill">{c.summary || c.status}</span>
+                    <span className="sess-meta"><span>{fmtDate(c.created)}</span></span>
+                  </a>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+    </>
+  );
+}

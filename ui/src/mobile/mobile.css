@@ -5,7 +5,8 @@
 .judge .btn[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); }
 
 /* schede in alto: radar e sola lettura labiale */
-.m-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 16px 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.m-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin: 10px 16px 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
 .m-tabs button { min-height: 48px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: 600 0.95rem/1 var(--f-body, inherit); cursor: pointer; }
 .m-tabs button[aria-selected="true"] { background: var(--panel-2); color: var(--text); box-shadow: 0 0 0 1px var(--cyan) inset; }
 .m-tabs button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.m-tabs a { min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 9px; color: var(--muted); text-decoration: none; font: 600 0.95rem/1 var(--f-body, inherit); }
