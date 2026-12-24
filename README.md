@@ -85,6 +85,16 @@ direction, with a predicted view for the best candidates; four or more points ma
 camera position and an estimate of the floor. Candidates are leads: the map is incomplete (sheds and small buildings
 are often missing) and similar places are common.
 
+**More ways to place a picture** (all inside Where & when):
+- *Cut out every object* (SAM2): each cut-out has buttons that copy it and open Yandex or Google Lens for you to paste;
+  with your own Google Vision key (secret `google_vision`) the official web detection runs automatically. People are not
+  cut out and faces are blurred.
+- *Named clues*: a chain, a bus or tram line, a place or street name, a hydrant type are looked up on OpenStreetMap, and
+  the areas where they meet are ranked.
+- *Skyline*: with mountains or hills, the outline of the horizon is matched against terrain heights (tested on synthetic
+  terrain only).
+- *Investigate by itself*: needs a vision model assigned to “Location hypotheses” (tested with a stand-in only).
+
 **Position from aircraft**: with three fly-bys and the time of day known within an hour, or six with no hint, the
 worldwide search found the right place in tests built on real flights (with simulated measurements). With three and
 no time, many places fit equally well.

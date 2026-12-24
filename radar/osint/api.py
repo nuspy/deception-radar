@@ -102,6 +102,20 @@ async def run_case(cid: str, request: Request):
     return {"job": _start(c)}
 
 
+@router.post("/cases/{cid}/inputs")
+async def add_input(cid: str, request: Request):
+    """Un file in più in un caso già fatto (es. una schermata di street view da confrontare); poi si rilancia."""
+    d = await request.json()
+    c = _case(cid)
+    p = Path(d.get("path") or "")
+    if not p.is_file():
+        raise HTTPException(400, "file not found")
+    if _busy(cid):
+        raise HTTPException(409, "this case is running")
+    cases.add(c, p, d.get("name") or p.stem, d.get("role"))
+    return {"job": _start(c)}
+
+
 @router.post("/cases/{cid}/order")
 async def reorder(cid: str, request: Request):
     """Distruggidocumenti: l'ordine corretto a mano."""

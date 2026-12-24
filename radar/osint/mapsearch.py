@@ -143,7 +143,7 @@ def fetch(box, anchor: str, kinds: list[str], job=None):
     s, n, w, e = box
     # gli elementi anche un po' oltre il riquadro: la vista guarda lontano
     parts = tiles((s - 0.02, n + 0.02, w - 0.035, e + 0.035))
-    if len(parts) > 80:
+    if len(parts) > 220:
         raise RuntimeError("the area is too large for a map search: name a district or give a smaller radius")
     wanted = sorted(set(kinds) | {anchor})
     elements: dict = {}
@@ -335,6 +335,54 @@ def render_view(items: list[dict], cam: dict, size: tuple[int, int] = (900, 1200
         cv2.fillPoly(img, [poly], fill, cv2.LINE_AA)
         if edge:
             cv2.polylines(img, [poly], True, edge, 1, cv2.LINE_AA)
+    return img
+
+
+def plan_view(lat: float, lon: float, bearing: float, size=(780, 1400), scale: float = 1 / 0.7) -> np.ndarray:
+    """La pianta di un candidato con la direzione di sguardo in alto, da confrontare con la foto."""
+    q = ("[out:json][timeout:120];(" + "".join(f"nwr{f}(around:1200,{lat},{lon});" for f in (
+        '["building"]', '["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential)$"]', '["natural"="water"]',
+        '["amenity"="place_of_worship"]', '["landuse"~"^(grass|meadow|garages|forest)$"]', '["natural"="wood"]',
+        '["leisure"="park"]', '["railway"="rail"]')) + ");out geom;")
+    els = overpass(q)
+    fr = Frame(lat, lon)
+    b = math.radians(bearing)
+    w, h = size
+    img = np.full((h, w, 3), (70, 95, 80), np.uint8)
+
+    def px(line):
+        xy = fr.xy(line)
+        right = xy[:, 0] * math.cos(b) - xy[:, 1] * math.sin(b)
+        ahead = xy[:, 0] * math.sin(b) + xy[:, 1] * math.cos(b)
+        return np.stack([w / 2 + right * scale, h * 0.84 - ahead * scale], axis=1).astype(np.int32)
+
+    def order(e):
+        t = e.get("tags") or {}
+        return 0 if "landuse" in t or "leisure" in t else 1 if t.get("natural") else 2 if "highway" in t else 3
+
+    for e in sorted(els, key=order):
+        t = e.get("tags") or {}
+        for line in _shapes(e):
+            if not line:
+                continue
+            p = px(line)
+            if "highway" in t:
+                width = {"motorway": 75, "trunk": 40, "primary": 28, "secondary": 18, "tertiary": 14}.get(t["highway"], 8)
+                cv2.polylines(img, [p], False, (150, 150, 150), width, cv2.LINE_AA)
+            elif "railway" in t:
+                cv2.polylines(img, [p], False, (20, 20, 20), 4, cv2.LINE_AA)
+            elif t.get("natural") == "water" and len(p) > 2:
+                cv2.fillPoly(img, [p], (130, 90, 30))
+            elif t.get("amenity") == "place_of_worship":
+                c = p.mean(axis=0).astype(int)
+                cv2.circle(img, (int(c[0]), int(c[1])), 14, (60, 255, 60), -1)
+            elif "building" in t and len(p) > 2:
+                garage = t["building"] in ("garage", "garages")
+                cv2.fillPoly(img, [p], (130, 140, 190) if garage else (170, 170, 175))
+            elif len(p) > 2:
+                cv2.fillPoly(img, [p], (110, 135, 140) if t.get("landuse") == "garages" else (60, 130, 60))
+    cv2.circle(img, (w // 2, int(h * 0.84)), 10, (0, 220, 255), -1)
+    cv2.circle(img, (w // 2, int(h * 0.84) + 130), 40, (0, 0, 255), 3)
     return img
 
 

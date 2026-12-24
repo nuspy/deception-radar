@@ -32,6 +32,7 @@ export interface OsintResult {
   query?: { anchor: string; area_name?: string; features: { kind: string; min: number; max: number; weight: number }[] } | null;
   places?: { lat: number; lon: number; bearing: number; score: number; name: string }[];
   version?: number;
+  crops?: { file: string; label: string; web?: { guess: string[]; entities: string[]; pages: string[] } | null }[];
   identities?: { id: number; name: string; image: string; photos: string[] }[];
 }
 
@@ -90,6 +91,41 @@ function Viewer({ res, media, item, fileUrl, onPick }: { res: OsintResult; media
         ))}
       </div>
     </div>
+  );
+}
+
+/** I ritagli degli oggetti: si copiano e si incollano (Ctrl+V) nel motore di ricerca per immagini. */
+function Crops({ crops, fileUrl }: { crops: NonNullable<OsintResult["crops"]>; fileUrl: (f: string) => string }) {
+  const [msg, setMsg] = useState("");
+  const search = async (file: string, engine: string) => {
+    window.open(engine, "_blank", "noopener");
+    try {
+      const blob = await (await fetch(fileUrl(file))).blob();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      setMsg("Picture copied: paste it (Ctrl+V) in the page that opened.");
+    } catch {
+      setMsg("The picture could not be copied here: save it and drop it on the page that opened.");
+    }
+  };
+  return (
+    <section className="card" aria-label="Search each object">
+      <div className="eyebrow">Search each object by picture · {crops.length}</div>
+      <p className="muted" role="status">{msg || "Each button copies the cut-out and opens the engine. Write what you learn as a clue below."}</p>
+      <div className="pieces">
+        {crops.map((c, i) => (
+          <div className="piece" key={i}>
+            <img src={fileUrl(c.file)} alt={c.label} loading="lazy" />
+            <span className="muted">{c.label}</span>
+            {c.web && <small>{[...c.web.guess, ...c.web.entities].slice(0, 4).join(", ")}</small>}
+            <div className="row">
+              <button className="btn small" onClick={() => search(c.file, "https://yandex.com/images/")}>Yandex</button>
+              <button className="btn small" onClick={() => search(c.file, "https://lens.google.com/")}>Lens</button>
+              <a className="btn small" href={fileUrl(c.file)} download={`object_${i + 1}.png`}>Save</a>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -182,6 +218,8 @@ export function ResultView({ res, fileUrl, children, onPick, marks }: { res: Osi
           </ul>
         </section>
       )}
+
+      {res.crops && res.crops.length > 0 && <Crops crops={res.crops} fileUrl={fileUrl} />}
 
       {res.images.length > 0 && (
         <section className="card" aria-label="Pictures to check">

@@ -8,6 +8,7 @@ export interface Scene {
   pitch?: number;
   globe?: boolean;
   morph?: boolean;
+  tint?: boolean;
   points: { p: V3; color: string; size: number; label?: string | null }[];
   lines: { pts: V3[]; color: string; width: number }[];
   quads: { pts: V3[]; from?: V3[]; image?: string; label?: string | null }[];
@@ -95,7 +96,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, view: Vie
               triangle(ctx, img, [s[0], s[1], s[2]], [q[0], q[1], q[2]]);
               triangle(ctx, img, [s[0], s[2], s[3]], [q[0], q[2], q[3]]);
             }
-            if (v > 0.08) {
+            if (v > 0.08 && scene.tint !== false) {
               ctx.beginPath();
               q.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
               ctx.closePath();

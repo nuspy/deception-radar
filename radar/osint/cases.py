@@ -128,6 +128,19 @@ def create(tool: str, name: str, inputs: list[dict], options: dict) -> Case:
     return c
 
 
+def add(c: Case, src: Path, name: str, role: str | None = None) -> None:
+    rows = c.meta.get("inputs", [])
+    file = f"{len(rows):02d}_{re.sub(r'[^A-Za-z0-9._ -]', '_', src.name)}"
+    shutil.copyfile(src, c.path("inputs", file))
+    taken = {r["name"] for r in rows}
+    n = 2
+    base = name
+    while name in taken:
+        name = f"{base} ({n})"
+        n += 1
+    c.set(inputs=rows + [{"file": file, "name": name, "role": role}])
+
+
 def listing(tool: str | None = None) -> list[dict]:
     out = []
     if root().is_dir():

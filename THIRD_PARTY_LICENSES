@@ -25,6 +25,8 @@ Models (downloaded, not in the repository)
 - Mask2Former ADE20K, facebook/mask2former-swin-large-ade-semantic ........ see the model card
 - Grounding DINO tiny, IDEA-Research/grounding-dino-tiny .................. Apache-2.0
 - Map data and place names: OpenStreetMap contributors (Overpass, Nominatim)  ODbL 1.0
+- SAM 2.1 hiera large (Meta) .............................................. Apache-2.0
+- Terrain heights: AWS Terrain Tiles (terrarium; SRTM, EU-DEM and others)  see their attribution
 - Coastlines: Natural Earth 1:110m (radar/assets/land110.json) ............. public domain
 - Flight history (downloaded when used): adsb.lol globe_history ........... ODbL 1.0
 

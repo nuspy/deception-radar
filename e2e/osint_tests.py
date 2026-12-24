@@ -339,6 +339,39 @@ def register(test, check, Fail, BASE):
         page.wait_for_timeout(800)
         return {"images": first, "details": f"{top['name']} ({top['score']:.0%}); points of the test are arbitrary"}
 
+    @test("T42", "Objects cut out and named clues",
+          "A night photo with every object cut out (SAM2); then added a chain and a tram line and looked them up in an area.",
+          "Each cut-out has buttons to search it; the table of places found and where the clues meet.")
+    def t_objects(run, page, mob):
+        if not (OSINT / "moscow_night.jpg").is_file():
+            return {"details": "test photo not on this PC: not run", "images": []}
+        open_tool(page, "where")
+        pick(page, "Files", "moscow_night.jpg")
+        page.get_by_label("Cut out every object").check()
+        page.get_by_label("Search area: latitude").fill("55.7353")
+        page.get_by_label("Search area: longitude").fill("37.8366")
+        page.get_by_label("Search area: radius km").fill("2")
+        cid, c, body = start(run, page, "where")
+        check(body["options"]["segments"] is True, f"opzioni: {body['options']}")
+        check(len(c["result"]["crops"]) >= 3, f"ritagli: {len(c['result']['crops'])}")
+        box = page.locator("[aria-label='Named clues']")
+        box.get_by_label("Value of the clue").fill("Пятёрочка")
+        box.get_by_role("button", name="Add clue").click()
+        box.get_by_label("Kind of clue").select_option("street")
+        box.get_by_label("Value of the clue").fill("Реутовская")
+        t0 = time.time()
+        box.get_by_role("button", name="Look them up").click()
+        call = run.find_call(t0, "POST", f"/api/osint/cases/{cid}/run", 30)
+        sent = call["body"]["options"]["clues"]
+        check([x["kind"] for x in sent] == ["brand", "street"], f"indizi: {sent}")
+        time.sleep(1)
+        c = wait_case(cid)
+        table = next((t for t in c["result"]["tables"] if t["name"].startswith("Clues looked up")), None)
+        check(table is not None and any(r[1] > 0 for r in table["rows"]), f"indizi non trovati: {table} {c['result']['notes']}")
+        page.wait_for_selector("[aria-label='Search each object']")
+        page.wait_for_timeout(800)
+        return {"images": shots(run, page, "T42"), "details": json.dumps(table["rows"], ensure_ascii=False)[:300]}
+
     @test("T33", "Metadata", "Uploaded a photo with GPS, edited with Photoshop, and a video.",
           "Photoshop and the changed time highlighted; the point on the globe in Budapest.")
     def t_meta(run, page, mob):

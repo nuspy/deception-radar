@@ -37,3 +37,22 @@ def test_camera_position_and_floor_are_recovered():
     out = ms.resect(points, (w, h), {"lat": 55.7506, "lon": 37.8, "bearing": 0})
     got = fr.xy([(out["lat"], out["lon"])])[0]
     assert np.hypot(*(got - cam[:2])) < 6 and abs(out["height"] - 31) < 3 and out["floor"] in (10, 11, 12)
+
+
+def test_skyline_gives_back_place_direction_and_lens():
+    from radar.osint import skyline as sk
+    cell = 100.0
+    axis = np.arange(-20000, 20001, cell)
+    x, y = np.meshgrid(axis, axis)
+    rng = np.random.default_rng(3)
+    z = np.zeros_like(x)
+    for _ in range(60):
+        cx, cy = rng.uniform(-18000, 18000, 2)
+        z += rng.uniform(150, 1100) * np.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * rng.uniform(500, 1500) ** 2))
+    t = sk.Terrain(46.5, 8.0, z, cell)
+    w, h = 1200, 800
+    truth = {"x": 700.0, "y": -900.0, "bearing": 130.0, "pitch": 2.0, "fov": 55.0}
+    rows = sk.predicted_rows(t, truth, (w, h), 14000).astype(np.float32)
+    best = sk.search(t, rows, (w, h), 3000, 14000)[0]
+    assert math.hypot(best["x"] - 700, best["y"] + 900) < 250
+    assert abs((best["bearing"] - 130 + 180) % 360 - 180) < 3 and abs(best["fov"] - 55) <= 8

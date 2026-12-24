@@ -30,7 +30,7 @@ const SESSIONS_OK = ["forensics", "ocr", "faces", "reverse", "meta", "where"];
 const DEFAULTS: Record<string, Record<string, any>> = {
   shred: { mode: "auto", flips: true },
   damaged: { stack: true, llm: false },
-  where: { sounds: true, language: true, writings: true, scene: true, llm: false, web: true, shadow: {}, observations: [] },
+  where: { sounds: true, language: true, writings: true, scene: true, segments: false, investigate: false, llm: false, web: true, shadow: {}, observations: [] },
   reverse: { blur_faces: true },
   forensics: { models: false },
   ocr: { texts: true, plates: true, every: 0.5 },
@@ -179,6 +179,9 @@ function Options({ tool, o, set }: { tool: string; o: Record<string, any>; set: 
               onChange={(e) => put("observations")(e.target.value.split("\n").map((text) => ({ text })))} />
           </label>
         </div>
+        <Check label="Investigate by itself: brighten, find the reference objects, search the map, compare (needs a vision model on the route “Location hypotheses”)" value={!!o.investigate} onChange={put("investigate")} />
+        <Check label="Match the skyline with the terrain (mountains or hills; needs the search area)" value={!!o.skyline} onChange={put("skyline")} />
+        <Check label="Cut out every object to search it by picture (SAM2, about 900 MB the first time)" value={!!o.segments} onChange={put("segments")} />
         <Check label="Segment the picture and list what is in it (about 1.6 GB downloaded the first time)" value={o.scene} onChange={put("scene")} />
         <Text label="Area you already suspect (city, district)" value={o.area_name} onChange={put("area_name")} />
         <Check label="Read signs and writings in a few frames" value={o.writings} onChange={put("writings")} />
@@ -554,6 +557,97 @@ function Vantage({ data, onRun }: { data: CaseData; onRun: (o: Record<string, an
   );
 }
 
+/** La conferma finale: la persona apre la street view, salva una schermata e la aggiunge al caso. */
+function StreetView({ id, onDone, onError }: { id: string; onDone: () => void; onError: (m: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="card" aria-label="Confirm with street view">
+      <div className="eyebrow">Final check with street view</div>
+      <p className="muted">Open a street view link of a candidate (below), take a screenshot and add it here: it is put next to your picture and compared.</p>
+      <label className="field">
+        Street view screenshot
+        <input type="file" accept="image/*" disabled={busy}
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (!f) return;
+            setBusy(true);
+            try {
+              const up = await api.upload(f, () => undefined);
+              await api.post(`/api/osint/cases/${id}/inputs`, { path: up.path, name: up.name, role: "streetview" });
+              onDone();
+            } catch (err: any) {
+              onError(err.message);
+            } finally {
+              setBusy(false);
+            }
+          }} />
+      </label>
+    </section>
+  );
+}
+
+/** Lo skyline segnato a mano, quando il programma non lo separa bene dal cielo. */
+function Skyline({ data, onRun }: { data: CaseData; onRun: (o: Record<string, any>) => void }) {
+  const image = data.result!.media.find((m) => m.kind === "image");
+  const [pts, setPts] = useState<{ u: number; v: number }[]>(data.options.skyline_points || []);
+  if (!image) return null;
+  return (
+    <section className="card" aria-label="Skyline">
+      <details>
+        <summary>Trace the skyline by hand</summary>
+        <p className="muted">Tap along the line between sky and land, from left to right. Needs the search area.</p>
+        <div className="osint-frame">
+          <img src={url(`/api/osint/cases/${data.id}/files/${image.file}`)} alt="Trace the skyline"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setPts([...pts, { u: (e.clientX - r.left) / r.width, v: (e.clientY - r.top) / r.height }]);
+            }} />
+          {pts.map((p, i) => <span key={i} className="mark" style={{ left: `${p.u * 100}%`, top: `${p.v * 100}%` }}>{i + 1}</span>)}
+        </div>
+        <div className="row">
+          <button className="btn small ghost" onClick={() => setPts([])}>Clear</button>
+          <button className="btn primary" disabled={pts.length < 3} onClick={() => onRun({ skyline: true, skyline_points: pts })}>
+            Search with this skyline
+          </button>
+        </div>
+      </details>
+    </section>
+  );
+}
+
+const CLUES: Record<string, string> = { brand: "Chain or shop", transit_line: "Bus or tram line", name: "Name of a place",
+  street: "Street name", hydrant: "Fire hydrant type (pillar, underground, wall)" };
+
+/** Gli indizi con un nome: si cercano sulla mappa e si incrociano. */
+function NamedClues({ data, onRun }: { data: CaseData; onRun: (o: Record<string, any>) => void }) {
+  const [list, setList] = useState<{ kind: string; value: string }[]>(data.options.clues || []);
+  const [kind, setKind] = useState("brand");
+  const [value, setValue] = useState("");
+  const all = value.trim() ? [...list, { kind, value: value.trim() }] : list;
+  return (
+    <section className="card" aria-label="Named clues">
+      <div className="eyebrow">What has a name: where is it, and where are they together?</div>
+      <ul className="file-list">
+        {list.map((c, i) => (
+          <li key={i}>
+            <span>{CLUES[c.kind]}: <b>{c.value}</b></span>
+            <button className="btn small ghost" onClick={() => setList(list.filter((_, n) => n !== i))} aria-label={`Remove clue ${c.value}`}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        <select aria-label="Kind of clue" value={kind} onChange={(e) => setKind(e.target.value)} style={{ width: "auto" }}>
+          {Object.entries(CLUES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <input type="text" className="grow" aria-label="Value of the clue" value={value} onChange={(e) => setValue(e.target.value)} />
+        <button className="btn" onClick={() => { if (value.trim()) { setList(all); setValue(""); } }}>Add clue</button>
+      </div>
+      <button className="btn primary" disabled={!all.length} onClick={() => { setList(all); setValue(""); onRun({ clues: all }); }}>Look them up</button>
+    </section>
+  );
+}
+
 const EXPORTS = [["html", "Create html page"], ["video", "Create side-by-side video"], ["clips", "Create clips video"], ["data", "Create data package"]];
 
 function CasePage({ tool, id }: { tool: string; id: string }) {
@@ -651,7 +745,10 @@ function CasePage({ tool, id }: { tool: string; id: string }) {
           {res.identities && <Identities data={data} onRun={rerun} />}
           {tool === "where" && <Clues data={data} onRun={rerun} />}
           {tool === "where" && res.media.some((m) => m.kind !== "audio") && <MapQuery data={data} onRun={rerun} />}
+          {tool === "where" && <NamedClues data={data} onRun={rerun} />}
+          {tool === "where" && <Skyline data={data} onRun={rerun} />}
           {tool === "where" && <Vantage data={data} onRun={rerun} />}
+          {tool === "where" && res.media.some((m) => m.kind !== "audio") && <StreetView id={id} onDone={load} onError={(m) => toast.show(m, true)} />}
         </ResultView>
       )}
       {res && !data.job && (

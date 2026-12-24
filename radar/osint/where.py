@@ -13,7 +13,7 @@ from ..ingest.file import read_audio
 import cv2
 from . import common as cm
 from . import flights as fl
-from . import geollm, mapsearch, scene, sound, sun
+from . import geollm, investigator, mapsearch, objects, scene, segments, skyline, sound, sun, vlm
 from .cases import kind_of
 from ..llm import router
 
@@ -306,6 +306,80 @@ def _solutions(sols, known, scope, passes, tracks_file, signals, tables, links):
     return best["lat"], best["lon"], stamp(best), best["paths"]
 
 
+def _investigate(case, job, opt, stills, tables, links, notes, out) -> dict | None:
+    """La ricerca autonoma: capire la scena e decidere che cosa cercare."""
+    if vlm.backend() is None:
+        notes.append("Investigating by itself needs a vision model: assign one to “Location hypotheses” in Settings.")
+        return None
+    seen = [str(o.get("text", "")).strip() for o in opt.get("observations") or [] if str(o.get("text", "")).strip()]
+    d = investigator.understand(case, stills[0][1], opt.get("area_name") or "", seen, job)
+    out["images"] += d["images"]
+    if d.get("looked"):
+        tables.append({"name": "What each reference is, according to the model", "head": ["#", "What", "Distance m", "Reliable"],
+                       "rows": [[x.get("n"), x.get("what"), str(x.get("distance_m")), "yes" if x.get("reliable") else "no"]
+                                for x in d["looked"]]})
+    tables.append({"name": "The scene from near to far", "head": ["Layer"], "rows": [[x] for x in d["layers"]]})
+    tables.append({"name": "What is searched on the map, and why", "head": ["Feature", "From m", "To m", "Weight", "Why"],
+                   "rows": [[f["kind"], f["min"], f["max"], f["weight"], f["why"]] for f in d["features"]]})
+    if d["hypotheses"]:
+        tables.append({"name": "Hypotheses of the model (verify them)", "head": ["Place", "Confidence", "For", "Against"],
+                       "rows": [[h.get("place"), h.get("confidence"), "; ".join(map(str, h.get("supports") or [])),
+                                 "; ".join(map(str, h.get("against") or []))] for h in d["hypotheses"][:5]]})
+    notes += [f"Model ({d['model']}) doubt: {x}" for x in d["doubts"]]
+    return d
+
+
+def _check_candidates(case, job, stills, investigation, tables, notes, out) -> None:
+    """Il modello confronta la foto con le piante dei primi candidati."""
+    top = out["places"][:4]
+    if not top:
+        return
+    job.update(0.9, "drawing the plans of the best candidates")
+    plans = [mapsearch.plan_view(p["lat"], p["lon"], p["bearing"]) for p in top]
+    for i, plan in enumerate(plans):
+        out["images"].append({"file": cm.save(case, f"plan{i}.jpg", plan),
+                              "caption": f"Candidate #{i + 1} from above, viewing direction up: compare the layers with the picture"})
+    job.update(0.93, "the model compares the picture with the plans")
+    try:
+        d = investigator.verify(investigation["bright"], plans, top, job)
+    except Exception as e:  # noqa: BLE001 - restano i punteggi della mappa
+        notes.append(f"the model could not compare the candidates: {e}")
+        return
+    rank = [r for r in d.get("ranking") or [] if isinstance(r.get("candidate"), int) and 1 <= r["candidate"] <= len(top)]
+    rank.sort(key=lambda r: -float(r.get("agreement") or 0))
+    if rank:
+        tables.insert(0, {"name": "The model compared the picture with the plans (verify by eye)",
+                          "head": ["Candidate", "Agreement", "Agrees", "Disagrees"],
+                          "rows": [[f"#{r['candidate']} {top[r['candidate'] - 1]['name']}", f"{float(r.get('agreement') or 0):.0%}",
+                                    "; ".join(map(str, r.get("agrees") or [])), "; ".join(map(str, r.get("disagrees") or []))]
+                                   for r in rank]})
+        out["model_pick"] = top[rank[0]["candidate"] - 1]
+    if d.get("verdict"):
+        notes.append(f"Model's verdict on the candidates: {d['verdict']}")
+
+
+def _compare_streetview(case, job, stills, tables, signals, out) -> None:
+    """Le schermate di street view aggiunte dalla persona contro la foto: la conferma finale."""
+    refs = {r["name"] for r in case.meta.get("inputs", []) if r.get("role") == "streetview"}
+    views = [cm.imread(p) for n, p in case.inputs("image") if n in refs]
+    if not views or not stills:
+        return
+    h = 900
+    row = [cv2.resize(x, (int(x.shape[1] * h / x.shape[0]), h)) for x in (investigator.enhance(stills[0][1]), *views[-2:])]
+    out["images"].insert(0, {"file": cm.save(case, "streetview.jpg", np.hstack(row), 2400),
+                             "caption": "Your picture (brightened) next to the street-level views you added"})
+    if vlm.backend() is None:
+        return
+    job.update(0.95, "comparing with the street-level views")
+    d = investigator.compare(investigator.enhance(stills[0][1]), views[-3:], job)
+    score = max(0.0, min(1.0, float(d.get("same_place") or 0)))
+    signals.insert(0, cm.signal("Street view comparison", f"{score:.0%} same place according to the model", score,
+                                "ok" if score > 0.6 else "warn", "the final judgement is yours"))
+    tables.insert(0, {"name": "Street view against your picture", "head": ["Matches", "Differences", "Verdict"],
+                      "rows": [["; ".join(map(str, d.get("matches") or [])), "; ".join(map(str, d.get("differences") or [])),
+                                str(d.get("verdict", ""))]]})
+
+
 def _stills(files) -> list[tuple[str, np.ndarray]]:
     """(media, fotogramma): le foto e, dei video, qualche vista."""
     out = []
@@ -318,9 +392,130 @@ def _stills(files) -> list[tuple[str, np.ndarray]]:
     return out[:6]
 
 
+def _skyline(case, job, opt, files, hint, radius, signals, tables, links, scenes, notes, candidates) -> list[dict]:
+    if not opt.get("skyline"):
+        return []
+    stills = _stills(files)
+    if not stills or not hint:
+        notes.append("the skyline search needs a picture and a search area (latitude, longitude, radius up to 40 km)")
+        return []
+    img = stills[0][1]
+    h, w = img.shape[:2]
+    job.update(0.25, "separating the sky from the land")
+    traced = opt.get("skyline_points") or []
+    if len(traced) >= 3:  # il profilo segnato a mano vale più di quello trovato dal programma
+        u = np.array([p["u"] * w for p in traced])
+        v = np.array([p["v"] * h for p in traced])
+        o = np.argsort(u)
+        rows = np.full(w, np.nan, np.float32)
+        span = slice(int(u.min()), int(u.max()) + 1)
+        rows[span] = np.interp(np.arange(w)[span], u[o], v[o])
+    else:
+        seg = scene.segment(img)
+        names = scene._load()["seg"].config.id2label
+        sky = np.isin(seg, [i for i, n in names.items() if str(n).split(",")[0].strip() == "sky"])
+        rows = skyline.profile_from_mask(sky)
+    if np.isfinite(rows).sum() < w * 0.3:
+        notes.append("no clear skyline in this picture: trace it by hand on the case page")
+        return []
+    radius_m = min(40.0, radius) * 1000
+    reach = 40000.0
+    try:
+        terrain = skyline.load_terrain(hint[0], hint[1], radius_m + reach, job)
+    except requests.RequestException as e:
+        notes.append(f"terrain heights not available: {e}")
+        return []
+    sols = skyline.search(terrain, rows, (w, h), radius_m, reach, job)
+    if not sols:
+        signals.append(cm.signal("Skyline", "too flat to tell places apart", 0, "warn",
+                                 "mountains or hills are needed; a horizon of buildings does not count"))
+        return []
+    best = sols[0]
+    close = sum(s["match"] > best["match"] - 0.05 for s in sols[1:])
+    signals.insert(0, cm.signal("Skyline match", f"{best['lat']}, {best['lon']} looking {best['bearing']:.0f}°", best["match"],
+                                "ok" if best["match"] > 0.75 and not close else "warn",
+                                f"{best['match']:.0%} of the shape explained, lens about {best['fov']:.0f}°"
+                                + (f"; {close} other place(s) fit almost as well" if close else "")))
+    tables.append({"name": "Places whose horizon looks like the picture",
+                   "head": ["Lat", "Lon", "Looking °", "Lens °", "Error °", "Match"],
+                   "rows": [[s["lat"], s["lon"], s["bearing"], s["fov"], s["error_deg"], f"{s['match']:.0%}"] for s in sols]})
+    images = []
+    for i, s in enumerate(sols[:3]):
+        pred = skyline.predicted_rows(terrain, s, (w, h), reach)
+        view = img.copy()
+        for line, color in ((rows, (240, 214, 92)), (pred, (67, 159, 255))):
+            pts = np.array([(x, y) for x, y in enumerate(line) if np.isfinite(y)], np.int32)
+            cv2.polylines(view, [pts], False, color, max(2, w // 500), cv2.LINE_AA)
+        images.append({"file": cm.save(case, f"skyline{i}.jpg", view),
+                       "caption": f"#{i + 1}: skyline of the picture (blue) and the one computed from {s['lat']}, {s['lon']} (orange)"})
+        links.append({"label": f"Skyline #{i + 1} on the map",
+                      "url": f"https://www.openstreetmap.org/?mlat={s['lat']}&mlon={s['lon']}#map=13/{s['lat']}/{s['lon']}"})
+        links += [{"label": f"Skyline #{i + 1} {l['label']}", "url": l["url"]}
+                  for l in investigator.panorama_links(s["lat"], s["lon"], s["bearing"])]
+        candidates.append((s["lat"], s["lon"], f"model: skyline #{i + 1}"))
+    # il terreno attorno al primo candidato, in 3D
+    n = 90
+    axis = np.linspace(-8000, 8000, n)
+    gx, gy = np.meshgrid(best["x"] + axis, best["y"] - axis)
+    z = terrain.height(gx, gy)
+    rel = (z - z.min()) / max(1.0, z.max() - z.min())
+    tex = cv2.applyColorMap((rel * 255).astype(np.uint8), cv2.COLORMAP_OCEAN)
+    b = np.radians(best["bearing"])
+    cv2.circle(tex, (n // 2, n // 2), 2, (67, 159, 255), -1)
+    cv2.line(tex, (n // 2, n // 2), (int(n // 2 + 20 * np.sin(b)), int(n // 2 - 20 * np.cos(b))), (67, 159, 255), 1)
+    path = cm.save(case, "terrain.png", cv2.resize(tex, (720, 720), interpolation=cv2.INTER_NEAREST))
+    sc = cm.scene("Terrain around the best place", "16 × 16 km, north up; the orange dot and line are the viewpoint and "
+                  "direction. Drag to turn.", yaw=-best["bearing"], pitch=35, tint=False,
+                  surface={"cols": 64, "rows": 64, "texture": path, "aspect": 1.0,
+                           "z": [round(float(v), 3) for v in cv2.resize(rel.astype(np.float32), (64, 64)).reshape(-1)]})
+    scenes.insert(0, sc)
+    return images
+
+
+def _lookup(case, job, opt, clues, tables, signals, links, candidates, notes) -> None:
+    box = None
+    try:
+        if _num(opt.get("lat")) is not None and _num(opt.get("lon")) is not None:
+            box = fl.bbox(_num(opt["lat"]), _num(opt["lon"]), _num(opt.get("radius_km")) or 50)
+        elif opt.get("area_name"):
+            box = mapsearch.geocode(opt["area_name"])
+    except requests.RequestException as e:
+        notes.append(f"area not found: {e}")
+    res = objects.investigate(clues, box, job)
+    notes += res["errors"]
+    tables.append({"name": "Clues looked up on the map" + (" (in your area)" if box else " (worldwide)"),
+                   "head": ["Clue", "Places found", "Some addresses"],
+                   "rows": [[k, len(v), "; ".join(dict.fromkeys(p["address"] for p in v if p["address"]))[:300]]
+                            for k, v in res["found"].items()]})
+    if not res["places"]:
+        signals.append(cm.signal("Named clues", "not found on the map", 0, "warn", "OpenStreetMap is incomplete"))
+        return
+    best = res["places"][0]
+    n = len([v for v in res["found"].values() if v])
+    signals.append(cm.signal("Where the named clues meet", best["city"] or f"{best['lat']}, {best['lon']}",
+                             len(best["clues"]) / max(1, n), "ok" if len(best["clues"]) == n and n > 1 else "warn",
+                             f"{len(best['clues'])} of {n} clue(s) found there"))
+    tables.append({"name": "Areas with the most clues together", "head": ["City or centre", "Clues", "Examples"],
+                   "rows": [[p["city"] or f"{p['lat']}, {p['lon']}", f"{len(p['clues'])} of {n}", "; ".join(p["examples"])]
+                            for p in res["places"]]})
+    for i, p in enumerate(res["places"][:5]):
+        candidates.append((p["lat"], p["lon"], f"model: {p['city'][:30]}" if i == 0 else "shadow"))
+        links.append({"label": f"Clues area #{i + 1} on the map",
+                      "url": f"https://www.openstreetmap.org/?mlat={p['lat']}&mlon={p['lon']}#map=12/{p['lat']}/{p['lon']}"})
+
+
 def _picture(case, job, opt, files, signals, tables, links, scenes, notes, candidates) -> dict:
     out: dict = {"images": [], "query": opt.get("query"), "places": [], "vantage": None}
-    stills = _stills(files) if (opt.get("scene") or opt.get("query") or opt.get("resection")) else []
+    stills = _stills(files)
+    investigation = None
+    if opt.get("investigate") and stills and not (opt.get("query") or {}).get("features"):
+        try:
+            investigation = _investigate(case, job, opt, stills, tables, links, notes, out)
+        except Exception as e:  # noqa: BLE001 - senza il modello resta la ricerca a mano
+            notes.append(f"the model did not answer: {e}")
+        if investigation and investigation["features"]:
+            out["query"] = {"anchor": investigation["anchor"], "features": investigation["features"],
+                            "area_name": (investigation["area_names"] or [""])[0]}
     if opt.get("scene") and stills:
         job.update(0.45, "segmenting the picture (the first time the models are downloaded from Hugging Face)")
         found = [scene.analyse(case, img, mid, k) for k, (mid, img) in enumerate(stills[:4])]
@@ -333,7 +528,7 @@ def _picture(case, job, opt, files, signals, tables, links, scenes, notes, candi
                                      min(1, len(inv["objects"]) / 10), "ok"))
         tables.append({"name": "Inventory of the picture", "head": ["What", "Share of the picture or count"],
                        "rows": [[x, f"{v:.1%}"] for x, v in inv["parts"]] + [[x, f"{n}×"] for x, n in inv["objects"]]})
-        if opt.get("llm"):
+        if opt.get("llm") and not opt.get("investigate"):
             job.update(0.55, "asking the model what place this can be")
             context = (f"Inventory: {inv}\nInvestigator's notes: "
                        f"{[o.get('text') for o in opt.get('observations') or []]}\nArea named by the investigator: "
@@ -354,6 +549,11 @@ def _picture(case, job, opt, files, signals, tables, links, scenes, notes, candi
             except Exception as e:  # noqa: BLE001 - senza modello si continua con la mappa
                 notes.append(f"the vision model did not answer: {e}")
 
+    # --- gli indizi con un nome: dove esistono, e dove esistono insieme ----------
+    clues = [c for c in (opt.get("clues") or []) + ((investigation or {}).get("clues") or []) if str(c.get("value", "")).strip()]
+    if clues:
+        _lookup(case, job, opt, clues, tables, signals, links, candidates, notes)
+
     q = out["query"] or {}
     anchor = q.get("anchor")
     wanted = [c for c in q.get("features") or [] if c.get("kind") in mapsearch.KINDS]
@@ -372,6 +572,13 @@ def _picture(case, job, opt, files, signals, tables, links, scenes, notes, candi
                 _places(case, job, best, total, anchor, stills, signals, tables, links, scenes, out, candidates)
         except (requests.RequestException, RuntimeError) as e:
             notes.append(f"map search not available: {e}")
+
+    if investigation and out["places"]:
+        _check_candidates(case, job, stills, investigation, tables, notes, out)
+    for i, p in enumerate(out["places"][:3]):
+        for l in investigator.panorama_links(p["lat"], p["lon"], p["bearing"]):
+            links.insert(i * 2, {"label": f"#{i + 1} {l['label']}", "url": l["url"]})
+    _compare_streetview(case, job, stills, tables, signals, out)
 
     r = opt.get("resection") or {}
     if len(r.get("points") or []) >= 4 and stills:
@@ -442,7 +649,8 @@ def _places(case, job, best, total, anchor, stills, signals, tables, links, scen
 
 def run(case, job) -> dict:
     opt = case.meta.get("options", {})
-    files = case.inputs("video", "audio", "image")
+    refs = {r["name"] for r in case.meta.get("inputs", []) if r.get("role") == "streetview"}
+    files = [(n, p) for n, p in case.inputs("video", "audio", "image") if n not in refs]
     tracks_file = next((p for _, p in case.inputs() if p.suffix.lower() == ".csv"), None)
     media, signals, items, links, scenes, tables, notes = [], [], [], [], [], [], []
     when = parse_when(opt.get("when"))
@@ -629,6 +837,27 @@ def run(case, job) -> dict:
         else:
             notes.append("weather: give a search area, or a shadow with date and time")
 
+    # --- il profilo dell'orizzonte (montagne) contro le quote del terreno ----------
+    sky_images = _skyline(case, job, opt, files, hint, radius, signals, tables, links, scenes, notes, candidates)
+
+    # --- ogni oggetto ritagliato, da cercare per immagine ---------------------------
+    cut = []
+    if opt.get("segments"):
+        stills = _stills(files)
+        for k, (_, img) in enumerate(stills[:3]):
+            job.update(0.3, "cutting out every object (SAM2; the first time it is downloaded from Hugging Face)")
+            cut += segments.crops(case, investigator.enhance(img), k)
+        if cut:
+            signals.append(cm.signal("Objects cut out", f"{len(cut)} to search by picture", min(1, len(cut) / 12), "ok"))
+            seen_web = [w for c in cut for w in (c.get("web") or {}).get("guess", []) + (c.get("web") or {}).get("entities", [])]
+            if seen_web:
+                signals.append(cm.signal("Google Vision sees", ", ".join(dict.fromkeys(seen_web))[:200], 0.6, "warn",
+                                         "a lead to verify"))
+            for c in cut:
+                for lm in (c.get("web") or {}).get("landmarks", []):
+                    if "latitude" in lm:
+                        candidates.append((lm["latitude"], lm["longitude"], f"model: {lm['name']}"))
+
     # --- quello che si vede: oggetti, modello con visione, ricerca sulla mappa -----
     extra = _picture(case, job, opt, files, signals, tables, links, scenes, notes, candidates)
 
@@ -703,5 +932,5 @@ def run(case, job) -> dict:
                      "ok" if candidates or clues else "info",
                      "Clues narrow the search; none of them alone proves a place. Cross them with what you see.",
                      signals=signals, media=media, items=items, links=links, scenes=scenes, tables=tables, notes=notes,
-                     ai=ai, images=extra["images"], query=extra["query"], places=extra["places"],
+                     ai=ai, crops=cut, images=sky_images + extra["images"], query=extra["query"], places=extra["places"],
                      vantage=extra["vantage"])

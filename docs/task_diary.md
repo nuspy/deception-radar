@@ -18,11 +18,19 @@
 
 ## Decisioni in attesa dell'utente
 
+- Cancellare il modello locale Qwen3-VL scaricato e non usato (circa 17 GB nella cache di Hugging Face).
+- Quale modello con visione assegnare a «Location hypotheses» (TaDaMoo via OpenAI perde le immagini).
 - Pubblicare su GitHub il kit OSINT (commit solo sul PC).
 - Correggere la scelta dei file nell'app Android e ricompilare l'APK.
 
 ## Fatti
 
+- 24/12/2026 — Luogo dalle immagini, altro: ricerca autonoma (schiarire, segmentare, modello con visione,
+  mappa, confronto, street view), skyline contro le quote del terreno, ritagli degli oggetti con SAM2 da
+  cercare su Yandex/Lens (incolla a mano: Yandex rifiuta il caricamento automatico), Google Vision con
+  chiave propria, indizi con un nome (catene, linee, vie, idranti) incrociati su OpenStreetMap. Provato
+  dalla GUI (T31, T32, T41, T42). Non provati: un modello con visione vero, lo skyline su foto vere,
+  Google Vision (manca la chiave), la ricerca autonoma sulla foto di Mosca.
 - 24/12/2026 — Posizione dai rumori di più aerei: aerei separati anche se si sentono insieme (con l'audio
   di ciascuno), ricerca nei voli di tutto il mondo senza zona. Prova su voli veri con misure simulate:
   con 3 sorvoli e ora nota entro un'ora, punto giusto primo (290 m); con 6 sorvoli senza indizi, primo
