@@ -16,6 +16,16 @@ TOOLS = {
     "forensics": ("Media forensics", "forensics"),
     "ocr": ("Signs & plates", "ocr"),
     "faces": ("Face cross-reference", "faces"),
+    "pen": ("Pen trajectory", "pen_recon"),
+    "fingers": ("Keyboard fingers", "fingers"),
+    "keysound": ("Keyboard sounds", "keysound"),
+    "body": ("Body language", "body"),
+    "micro": ("Microexpressions", "micro"),
+    "vstress": ("Voice stress", "vstress"),
+    "gait": ("Gait analysis", "gait"),
+    "screen": ("Screen forensics", "screen"),
+    "docscan": ("Document layout", "docscan"),
+    "geoimg": ("Image geo-check", "geoimg"),
 }
 
 NOTE = ("Automated indications for a human review, not evidence. Check every finding on the original "

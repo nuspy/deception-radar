@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import datetime as dt
+import math
 
 import numpy as np
 
-from radar.osint import flights, sound, sun, where
+from radar.osint import body, fingers, flights, keysound, pen_recon, sound, sun, where
 
 
 def test_sun_at_noon_on_equator_at_equinox_is_overhead():
@@ -55,6 +56,63 @@ def test_archive_trace_is_read_inside_the_area():
         [30, 47.52, 19.02, "ground"]]}
     name, pts = flights.parse_trace(data, flights.bbox(47.5, 19.0, 50))
     assert name == "XY1 (abc123)" and len(pts) == 2 and abs(pts[0][3] - 304.8) < 0.1
+
+
+def test_keyboard_clicks_are_found_and_grouped():
+    rng = np.random.default_rng(0)
+    sr = keysound.SR
+    audio = 0.02 * rng.standard_normal(sr * 4).astype(np.float32)
+    for i in range(30):
+        t = int((0.2 + i * 0.1) * sr)
+        n = int(0.008 * sr)
+        audio[t:t + n] += np.exp(-np.linspace(0, 6, n)) * np.sin(2 * np.pi * 4000 * np.arange(n) / sr)
+    ev = keysound.clicks(audio)
+    assert len(ev) >= 25
+    assert all(0.1 < e["t"] < 3.2 for e in ev)
+    words = keysound.group(ev, gap=0.35, maxlen=40)
+    assert len(words) == 1
+    prof = keysound.profile(ev, words)
+    assert prof["keystrokes"] == len(ev) and prof["hesitations"] == 0
+
+
+def test_tap_grid_recovers_the_qwerty_rows():
+    rng = np.random.default_rng(1)
+    taps = []
+    t = 0.0
+    for r, row in enumerate(fingers.LAYOUT):
+        for c, ch in enumerate(row[:5]):
+            taps.append({"t": t, "x": 0.2 + c * 0.1 + rng.normal(0, 0.004),
+                         "y": 0.1 + r * 0.2 + rng.normal(0, 0.004), "prom": 1.0, "size": 30.0})
+            t += 0.15
+    grid = fingers.infer_grid(taps)
+    assert grid is not None and grid["rows"] == [5, 5, 5, 5, 5] and grid["fit"] > 0.9
+    text = "".join(m["char"] for m in fingers._map_chars(taps, grid))
+    assert text.startswith("12345") and "qwert" in text and "asdfg" in text and text.strip().endswith("zxcvb")
+
+
+def test_strokes_split_at_lifts_and_match_a_glyph():
+    pts = [(50 + 30 * math.sin(i / 5), 100 + 10 * math.cos(i / 7), 0.0) for i in range(60)]
+    ts = [i * 0.033 for i in range(60)]
+    lifts = pen_recon._lifts(pts, ts, [0.0] * 60)
+    strokes = pen_recon._strokes(pts, lifts)
+    assert len(strokes) == 1 and len(strokes[0]) == 60
+    assert isinstance(pen_recon._match(pen_recon._stroke_image(strokes[0]))[0], tuple)
+
+
+def test_body_observe_and_peaks():
+    class M:
+        def __init__(self, x, y):
+            self.x, self.y, self.visibility = x, y, 0.9
+    p = np.zeros((33, 2))
+    p[11], p[12] = [0.4, 0.3], [0.6, 0.3]      # spalle
+    p[23], p[24] = [0.45, 0.6], [0.55, 0.6]    # fianchi
+    p[15], p[16] = [0.35, 0.55], [0.65, 0.55]  # polsi
+    p[0] = [0.5, 0.15]                         # naso
+    obs = body._observe([[M(*xy) for xy in p]])
+    assert obs is not None and abs(obs["w"] - 0.2) < 1e-6
+    assert 0.3 < obs["self_l"] < 1.0  # naso sopra le spalle, polso sotto: una distanza intermedia
+    assert abs(obs["lean"]) < 0.5 and abs(obs["tilt"]) < 20
+    assert body._peaks(np.array([0, 0.5, 1.2, 0.3, 0.1, 0.9, 0.2]), prominence=0.5) == [2]
 
 
 def test_observer_is_beside_the_track(tmp_path):

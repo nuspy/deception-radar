@@ -15,6 +15,9 @@ interface CaseData { id: string; name: string; status: string; error?: string | 
 const ACCEPT: Record<string, string> = {
   shred: "image/*", damaged: "image/*,video/*", where: "video/*,audio/*,image/*", meta: "image/*,video/*,audio/*", reverse: "image/*,video/*",
   forensics: "image/*,video/*", ocr: "image/*,video/*", faces: "image/*,video/*",
+  pen: "video/*", fingers: "video/*", keysound: "video/*,audio/*", body: "video/*",
+  micro: "video/*", vstress: "video/*,audio/*", gait: "video/*", screen: "image/*,video/*",
+  docscan: "image/*,video/*", geoimg: "image/*,video/*",
 };
 const HINT: Record<string, string> = {
   shred: "Scans or photos of the pieces, laid out on a plain background that contrasts with the paper, not touching each other.",
@@ -25,8 +28,18 @@ const HINT: Record<string, string> = {
   forensics: "The best copy you have: every recompression hides traces and adds false ones.",
   ocr: "A video (every frame is read) or photos.",
   faces: "The videos or photos to search. Reference photos go in their own box.",
+  pen: "A video of the hand writing, seen from above or the side, well lit.",
+  fingers: "A video of the hand over the phone keyboard, from the side: the finger must go down on the keys.",
+  keysound: "An audio or a video recording with the keyboard sounds close by.",
+  body: "A video of the person with the upper body in frame.",
+  micro: "A video of the face, well lit and close enough to see the eyes and mouth.",
+  vstress: "An audio or video recording with the person's voice clearly.",
+  gait: "A video of the person walking, seen from the side, with the whole body in frame.",
+  screen: "A screenshot or a screen recording of the desktop.",
+  docscan: "A photo or scan of the document, flat and well lit.",
+  geoimg: "An image or video frame with the sky visible; add the declared position (lat, lon) to check the weather.",
 };
-const SESSIONS_OK = ["forensics", "ocr", "faces", "reverse", "meta", "where"];
+const SESSIONS_OK = ["forensics", "ocr", "faces", "reverse", "meta", "where", "pen", "fingers", "keysound", "body", "micro", "vstress", "gait"];
 const DEFAULTS: Record<string, Record<string, any>> = {
   shred: { mode: "auto", flips: true },
   damaged: { stack: true, llm: false },
@@ -36,6 +49,16 @@ const DEFAULTS: Record<string, Record<string, any>> = {
   ocr: { texts: true, plates: true, every: 0.5 },
   faces: { every: 0.5 },
   meta: {},
+  pen: { track: "tip", reconstruct_text: true },
+  fingers: { prom: 0.35 },
+  keysound: { gap: 0.35 },
+  body: {},
+  micro: {},
+  vstress: {},
+  gait: {},
+  screen: {},
+  docscan: {},
+  geoimg: {},
 };
 
 function FilePick({ label, accept, files, onChange, help }: { label: string; accept: string; files: File[];
@@ -113,6 +136,44 @@ function Options({ tool, o, set }: { tool: string; o: Record<string, any>; set: 
         <Check label="Combine several photos or frames of the same text" value={o.stack} onChange={put("stack")} />
         <Check label="Ask a model for the missing parts (marked as guesses)" value={o.llm} onChange={put("llm")} />
         {o.llm && <Text label="What you know about this writing" value={o.known} onChange={put("known")} />}
+      </>
+    );
+  if (tool === "pen")
+    return (
+      <>
+        <div className="field">
+          <label>
+            What to follow
+            <select value={o.track || "tip"} onChange={(e) => put("track")(e.target.value)}>
+              <option value="tip">The pen tip (the fingertip)</option>
+              <option value="grip">The top of the pen (the grip)</option>
+            </select>
+          </label>
+        </div>
+        <Check label="Rebuild the trajectory as an image and a 3D scene" value={o.reconstruct_text} onChange={put("reconstruct_text")} />
+      </>
+    );
+  if (tool === "fingers")
+    return (
+      <Text label="Sensitivity of the taps (0..1: higher finds fewer, sure taps)" value={o.prom} onChange={put("prom")} placeholder="0.35" />
+    );
+  if (tool === "keysound")
+    return (
+      <Text label="Pause between word groups (seconds)" value={o.gap} onChange={put("gap")} placeholder="0.35" />
+    );
+  if (tool === "geoimg")
+    return (
+      <>
+        <div className="field">
+          <label>
+            Declared position (optional)
+            <div style={{ display: "flex", gap: 8 }}>
+              <input type="number" placeholder="lat" value={o.lat ?? ""} onChange={(e) => put("lat")(e.target.value ? Number(e.target.value) : undefined)} style={{ width: 100 }} />
+              <input type="number" placeholder="lon" value={o.lon ?? ""} onChange={(e) => put("lon")(e.target.value ? Number(e.target.value) : undefined)} style={{ width: 100 }} />
+            </div>
+          </label>
+          <span className="help">The coordinates where the image is said to have been taken, to compare with the weather archive.</span>
+        </div>
       </>
     );
   if (tool === "reverse")

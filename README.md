@@ -32,6 +32,198 @@ The notice is always on screen: in the app, in the HTML page and in every frame 
 - **People**: profiles that collect a person's videos, their baseline across videos and, once you
   have rated enough claims, personal signal weights.
 
+## The app, function by function
+
+Every picture below is a real screenshot of the app (taken by the GUI tests in `e2e/`), one per function.
+
+### Sources and console
+
+**Video file or link** — drop a video or paste a link; the console shows the video with the face mesh, the
+radar circle, the signal rows and the verdict cards, live.
+![Analysis console](docs/images/console.png)
+
+**Flagged claim on playback** — the video pauses at a flagged claim: red mesh on the face and in the circle,
+red bars in the voice wave, the verdict and the reasons under it.
+![Flagged claim](docs/images/flagged.png)
+
+**Evidence index** — every claim with its signals (measured value, baseline, weight), replay from just before
+the claim, your judgement and a note.
+![Evidence index](docs/images/evidence.png)
+
+**Transcript** — flagged sentences in red; a click moves the video a few seconds before the claim.
+![Transcript](docs/images/transcript.png)
+
+**Processes** — the analysis stages and models running on the session.
+![Processes](docs/images/processes.png)
+
+**Live webcam** — the PC camera analysed live: mesh follows the face, verdicts appear while you speak.
+![Live webcam](docs/images/live-webcam.png)
+
+**Any app window with its own sound** — a Teams, Zoom, WhatsApp or browser call window picked from the list;
+only that window's audio is analysed.
+![App window](docs/images/app-window.png)
+
+**Argus Lite on the phone** — the same analysis computed on the phone itself, with the verdicts on the device.
+![Argus Lite](docs/images/argus-lite.png)
+
+**Phone: send a link or a video to the PC** — from the phone page (or Android's Share menu) a link or a video
+goes to the PC, and the analysis opens on the phone.
+![Phone link](docs/images/phone-link.png)
+![Phone upload](docs/images/phone-upload.png)
+
+**Browser extension** — in Meet, Teams, Zoom web or Webex, pick a participant: the radar opens in the side
+panel next to the call.
+![Browser extension](docs/images/extension.png)
+
+### Outputs (from a finished session)
+
+**Self-contained HTML page** — the video with the transcript, flagged sentences in red; a click replays a few
+seconds before and opens the detailed explanation.
+![HTML page](docs/images/report-html.png)
+
+**Side-by-side video** — original left, analysis right, disclaimer in every frame.
+![Side-by-side](docs/images/side-by-side.jpg)
+
+**Clips video** — one card and one clip per flagged claim, ready to share.
+![Clips](docs/images/clips.jpg)
+
+### Judgement, people and context
+
+**Human rating sliders** — five 0–100 sliders per claim (truthful, knowing lie, made up, unconvinced, not
+informed); your ratings train the person's profile.
+![Human sliders](docs/images/human-sliders.png)
+
+**People and profiles** — a person's videos, their baseline across videos, and personal signal weights once
+enough claims are rated.
+![People](docs/images/people.png)
+
+**Speaking context set by hand** — each claim can be marked *reading a text*, *prepared speech*, …; the claim
+is rescored with that context's weights and sensitivity.
+![Speaking context](docs/images/context.png)
+
+**Content plausibility** — an LLM route rates each claim's plausibility; grey, marked *not in index*.
+![Content plausibility](docs/images/plausibility.png)
+
+**Other reports** — public reports on the same claims are gathered as a neutral reference ("See also: …");
+they never change the index.
+![Other reports](docs/images/factcheck.png)
+
+### Settings
+
+**Settings** — thresholds (verdict level), language, capture and export options.
+![Settings](docs/images/settings.png)
+
+**LLM routing** — each function (explanation, language cues, contradictions, plausibility, second opinion…)
+goes directly to a provider of llmswitch or through an agent (A2A, OpenAI-style).
+![LLM routing](docs/images/routing.png)
+
+### Lip reading (optional)
+
+**Read lips in a session** — the four uses (lips against voice, who is speaking, off-mic, no sound) inside
+the session; all marked *not in index*.
+![Lip reading in a session](docs/images/lipread-session.png)
+
+**Lip reading page** — one person read over the whole video, stretch by stretch, beside the video, with
+downloadable subtitles.
+![Lip reading page](docs/images/lipread-page.png)
+
+**Lip reading only** — a video or link with no deception analysis: only the faces are tracked and the lips
+of the person on screen the longest are read.
+![Lip reading only](docs/images/lipread-only.png)
+
+**Lip reading on the phone** — the phone tab records, takes a video from the gallery or a link; the PC reads
+it and the result opens on the phone.
+![Phone lip reading tab](docs/images/phone-lipread-tab.png)
+![Phone lip reading result](docs/images/phone-lipread-result.png)
+
+**Model download** — the research models (Auto-AVSR, KAIST) come from their authors, with their terms.
+![Lip reading models](docs/images/lipread-download.png)
+
+### OSINT tools
+
+**Dashboard and Tools menu** — the verification tools sit next to the radar; every tool gives a status, the
+signals, findings, a 3D reconstruction and the same outputs.
+![Dashboard](docs/images/dashboard.png)
+![Tools menu](docs/images/tools-menu.png)
+
+**Shredded pages** — strips or confetti put back together; you lock the pairs that read well and it solves
+the rest, in 2D and in a 3D heap-to-page view.
+![Shredded pages](docs/images/shred.png)
+
+**Where & when** — sounds, mains hum and aircraft heard together are separated and playable; position and
+start time come from the flights of the whole world (adsb.lol) or your own tracks, with shadows, sun,
+recorded weather and your observations.
+![Where & when](docs/images/where-when.png)
+
+**Location hypotheses from a model** — a vision model proposes places with for and against, questions for
+you, and runs the map searches itself.
+![Location hypotheses](docs/images/hypotheses.png)
+
+**Position and time from aircraft** — three fly-bys and a known time of day (or six with no hint) solve the
+position worldwide; each aircraft can be listened to on its own.
+![Position from aircraft](docs/images/aircraft.png)
+
+**Place from what the picture shows** — the scene is segmented and searched on OpenStreetMap (anchor plus
+features and rough distances), candidates get a predicted view, and four marked points give the camera
+position and the floor.
+![Place from the picture](docs/images/scene.png)
+
+**Object cut-outs and named clues** — SAM2 cuts out every object with buttons to search it on Yandex or
+Google Lens; chains, lines, brand and street names are looked up on OpenStreetMap and ranked.
+![Cut-outs and clues](docs/images/cutouts.png)
+
+**Investigate by itself and street-level comparison** — a text model chooses what to search; your street
+screenshots (Street View, Mapillary) are matched point by point against the candidates.
+![Automatic investigation](docs/images/auto-investigate.png)
+
+**Metadata** — device, time, place and software a photo or video declares, with the point on the globe.
+![Metadata](docs/images/metadata.png)
+
+**Image provenance** — key frames for reverse search engines (faces blurred), matches with the material on
+this PC, differences between versions.
+![Image provenance](docs/images/provenance.png)
+
+**Media forensics** — noise, error level, copied areas joined by lines, spectrum, optional neural
+detectors.
+![Media forensics](docs/images/forensics.png)
+
+**Signs and plates** — signs and number plates read and confirmed across frames, with boxes that follow
+them in the exported videos.
+![Signs and plates](docs/images/signs.png)
+
+**Face cross-reference** — your reference photos are found in your videos; other faces are only counted.
+![Face cross-reference](docs/images/faces.png)
+
+**Damaged writing** — faded, stained, burnt or blurred text: enhanced versions and readings, optional model
+guesses in [brackets].
+![Damaged writing](docs/images/damaged.png)
+
+**Pen trajectory** — a video of a hand writing: the pen tip is followed, the trajectory drawn, the strokes
+split at every lift, and the letters guessed by shape against font characters, with 3D scenes of the
+trajectory and of the hand.
+
+**Keyboard fingers** — a video of a finger over a phone keyboard: the taps, the grid recognised from the
+tap points alone, and the letters guessed against QWERTY.
+
+**Keyboard sounds** — the clicks of the keys heard in a recording: how many, how fast, where the words
+break. The letters themselves are not recoverable from the sound.
+
+**Body language** — posture, gestures, self-touches and stillness from the body skeleton, with marked
+hypotheses about the thought behind them.
+
+**Microexpressions** — brief involuntary expressions (<500 ms) the naked eye misses: timeline and 3D scene.
+
+**Voice stress** — jitter, shimmer, HNR, fillers and pauses against the person's own baseline.
+
+**Gait analysis** — step frequency, stride, asymmetry and the point of entry and exit: who walked in and
+when.
+
+**Screen forensics** — windows, system clock, cursor and taskbar from a screen recording.
+
+**Document layout** — fields, stamps, signatures and font: who produced the file and with what software.
+
+**Image geo-check** — sky, shadow and weather coherence: does the image match the declared place and time?
+
 ## How Argus works
 
 | Part | What |
@@ -77,6 +269,16 @@ side-by-side video, clips, data package). Everything they say is a lead for a pe
 | Media forensics | Noise, error level, copied areas, spectrum, optional neural detectors |
 | Signs & plates | Signs and number plates, confirmed across frames |
 | Face cross-reference | Finds the people of your reference photos in your videos; it does not search faces on the web |
+| Pen trajectory | A hand writing: the pen tip, the trajectory, the strokes and likely letters |
+| Keyboard fingers | The finger over a phone keyboard: the taps, the grid and the likely letters |
+| Keyboard sounds | The clicks of the keys: how many, how fast, where the words break |
+| Body language | Posture, gestures and self-touches, with marked hypotheses |
+| Microexpressions | Brief involuntary expressions (<500 ms) the naked eye misses |
+| Voice stress | Jitter, shimmer, HNR, fillers and pauses against the person's baseline |
+| Gait analysis | Step frequency, stride, asymmetry and the point of entry and exit |
+| Screen forensics | Windows, system clock, cursor and taskbar from a screen recording |
+| Document layout | Fields, stamps, signatures and font |
+| Image geo-check | Sky, shadow and weather coherence with the declared place and time |
 
 **Place from what is seen** (inside Where & when): the picture is segmented and searched for objects that help place
 it; a vision model (your choice, route “Location hypotheses”) may propose hypotheses and a map query; the query — an
@@ -158,6 +360,10 @@ dotnet publish connectors\audiocap -c Release -o connectors\audiocap\bin
 ```powershell
 python -m radar serve --open          # http://127.0.0.1:7340
 ```
+
+On Windows, `.\start.ps1` does the same in one step: it creates the virtual environment, downloads the
+models the first time, starts the server and opens the browser (`-NoBrowser` to keep the browser closed,
+`-Port` for another port).
 
 1. **Who is it?** Pick a person profile, or leave *Unknown person*.
 2. Choose a source: drop a video, paste a link, start the webcam, choose an app window, pair the phone.
@@ -243,6 +449,16 @@ other-reports comparison, content plausibility, second opinion — goes **direct
 [llmswitch](https://github.com/nuspy/llmswitch) (`/llm`) or **through an agent** (A2A or an
 OpenAI-style API). `RADAR_NO_LLM=1` switches every LLM call off.
 
+### MCP server (optional)
+
+The OSINT kit is also exposed as an MCP server (`radar/mcp_server.py`, `mcp_server.cmd`): every OSINT tool
+becomes a tool an MCP client such as TaDaMoo can call — list the tools, run one on a file of the PC, list
+the cases, read a result. It runs over stdio:
+
+```powershell
+python -m radar.mcp_server        # or double-click mcp_server.cmd
+```
+
 ## Tests
 
 ```powershell
@@ -259,8 +475,9 @@ one-minute video of a person speaking, and `fake_cam.y4m` / `fake_mic.wav` for t
 
 ```
 radar/        engine (engine.py), sources (ingest/), face (video/), voice (audio/), words (text/),
-              fusion (fusion/), LLM routes (llm/), other reports (factcheck/), outputs (export/),
-              connectors (connectors/), people (profiles.py), server (server/)
+              fusion (fusion/), LLM routes (llm/), other reports (factcheck/), OSINT kit (osint/),
+              MCP server (mcp_server.py), outputs (export/), connectors (connectors/), people
+              (profiles.py), server (server/)
 ui/           web interface (React), HTML page (src/report), export renderer (src/export),
               phone page and Argus Lite (src/mobile, src/lite)
 mobile/       Flutter app

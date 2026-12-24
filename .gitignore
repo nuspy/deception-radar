@@ -21,3 +21,4 @@ mobile/.flutter-plugins-dependencies
 *.log
 *.egg-info/
 third_party/
+.tadamoo/
