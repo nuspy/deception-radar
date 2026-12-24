@@ -1,6 +1,6 @@
 // Il timeline lato client: l'istantanea del motore più gli eventi dal vivo.
 import { K } from "./mesh";
-import type { Claim, LiveRun, MicroEvt, OffMic, OtherFace, Process, TimelineJSON, Word } from "./types";
+import type { Claim, GazeLook, GazePerson, LiveRun, MicroEvt, OffMic, OtherFace, Process, TimelineJSON, Word } from "./types";
 
 export function b64bytes(b64: string): Uint8Array {
   if (!b64) return new Uint8Array(0);
@@ -41,6 +41,8 @@ export class Timeline {
   micro: MicroEvt[] = [];
   /** altre persone inquadrate: riquadro ed emozione ogni mezzo secondo (fuori indice) */
   others: OtherFace[] = [];
+  gaze: GazeLook[] = [];
+  gazePeople: GazePerson[] = [];
   /** chi parla fuori microfono, letto dalle labbra (fuori indice) */
   offmic: OffMic[] = [];
   blinks: TimelineJSON["blinks"] = [];
@@ -82,6 +84,8 @@ export class Timeline {
     this.claims = j.claims.slice();
     this.micro = j.micro.slice();
     this.others = (j.others ?? []).slice();
+    this.gaze = (j.gaze ?? []).slice();
+    this.gazePeople = (j.gaze_people ?? []).slice();
     this.offmic = (j.offmic ?? []).slice();
     this.blinks = j.blinks.slice();
     this.pcurve = j.pcurve.slice();
@@ -186,6 +190,20 @@ export class Timeline {
   }
 
   /** Le altre persone inquadrate all'istante t (la voce più vicina per ciascuna). */
+  gazeAt(t: number): GazeLook[] {
+    const out: GazeLook[] = [];
+    const seen = new Set<number>();
+    const i0 = lowerBound(this.gaze.map((g) => g.t), t - 0.3);
+    for (let i = i0; i < this.gaze.length && this.gaze[i].t <= t + 0.3; i++) {
+      const g = this.gaze[i];
+      if (!seen.has(g.person)) {
+        seen.add(g.person);
+        out.push(g);
+      }
+    }
+    return out;
+  }
+
   othersAt(t: number): OtherFace[] {
     const best = new Map<number, OtherFace>();
     const i0 = lowerBound(this.others.map((o) => o.t), t - 0.3);

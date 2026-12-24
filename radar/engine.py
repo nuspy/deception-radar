@@ -36,7 +36,7 @@ from .fusion.scorer import LLM_FEATURES, Baseline, Scorer
 from .session import Session
 from .store import FaceLog
 from .text import claims as claim_split
-from .video import emotions
+from .video import emotions, gaze
 from .video import events as vev
 from .video.face import BS, FaceAnalyzer
 from .video.mesh import encode_pts
@@ -1054,6 +1054,22 @@ class Analyzer:
             "n_speakers": len(self.clusters.centroids),
         })
         s.write_json("evidence.json", self.evidence())
+
+    def gaze_view(self) -> list[dict]:
+        """Dove guarda ogni persona inquadrata, ogni mezzo secondo. Dal vivo si rifà al massimo ogni 2 s."""
+        now = time.monotonic()
+        cache = getattr(self, "_gaze_cache", None)
+        if cache is not None and (now - cache[0] < 2.0 or cache[1] == len(self.log)):
+            return cache[2]
+        with self.log.lock:
+            persons = sorted(p for p in self.log.by_person if p >= 0)
+        out = gaze.looking(self.log, persons)
+        self._gaze_cache = (now, len(self.log), out)
+        return out
+
+    def gaze_people(self) -> list[dict]:
+        view = self.gaze_view()
+        return [s for p in sorted({g["person"] for g in view}) if (s := gaze.summary(view, p))]
 
     def others_view(self) -> list[dict]:
         """Emozioni visibili delle altre persone; dal vivo si rifanno al massimo ogni due secondi."""

@@ -46,6 +46,7 @@ function pointColor(v: number): string {
 /** La rete del volto sopra il video, con il mirino agli angoli. `vr`: dove sta il video. */
 export function drawOverlay(ctx: CanvasRenderingContext2D, vr: Rect, st: ViewState, scale = 1): void {
   drawOthers(ctx, vr, st, scale);
+  drawGaze(ctx, vr, st, scale);
   drawOffMic(ctx, vr, st, scale);
   const f = st.frame;
   if (!f) return;
@@ -102,6 +103,61 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, vr: Rect, st: ViewSta
     ctx.fillStyle = C.white;
     ctx.textBaseline = "middle";
     ctx.fillText(st.tag, bx + 8 * scale, by + (fs + 10 * scale) / 2 + 1);
+  }
+  ctx.restore();
+}
+
+/** Dove guarda ogni persona: una freccia dal volto nella direzione dello sguardo, e sotto un'etichetta.
+ *  Lettura descrittiva (testa + iride, approssimata), mai nell'indice di menzogna. */
+function drawGaze(ctx: CanvasRenderingContext2D, vr: Rect, st: ViewState, scale: number): void {
+  if (!st.gaze.length) return;
+  ctx.save();
+  const fs = Math.max(9, 11 * scale);
+  for (const g of st.gaze) {
+    const [bx0, by0, bx1, by1] = g.bbox.map((v) => v / 10000);
+    const cx = vr.x + ((bx0 + bx1) / 2) * vr.w;
+    const cy = vr.y + (by0 + 0.42 * (by1 - by0)) * vr.h;
+    const r = Math.min((bx1 - bx0) * vr.w, (by1 - by0) * vr.h) * 0.55;
+    const [dx, dy] = g.dir;
+    const len = Math.hypot(dx, dy);
+    const col = g.at_camera ? C.truth : g.away ? C.amber : C.white;
+    if (len < 0.2) {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(1.5, 1.8 * scale);
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(4, r * 0.18), 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      const ux = (dx / len) * r, uy = (dy / len) * r;
+      const ex = cx + ux, ey = cy + uy;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(1.5, 2 * scale);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      const a = Math.atan2(uy, ux);
+      const h = Math.max(5, 7 * scale);
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex - h * Math.cos(a - 0.4), ey - h * Math.sin(a - 0.4));
+      ctx.lineTo(ex - h * Math.cos(a + 0.4), ey - h * Math.sin(a + 0.4));
+      ctx.closePath();
+      ctx.fillStyle = col;
+      ctx.fill();
+    }
+    const text = `GAZE: ${g.label.toUpperCase()}`;
+    ctx.font = `600 ${fs}px ${FONT.mono}`;
+    const tw = ctx.measureText(text).width;
+    const pw = tw + 12 * scale, ph = fs + 8 * scale;
+    const px = Math.max(vr.x + 4, Math.min(vr.x + vr.w - pw - 4, cx - pw / 2));
+    const py = Math.min(vr.y + vr.h - ph - 4, vr.y + by1 * vr.h + 6 * scale);
+    ctx.fillStyle = "rgba(7,19,31,0.78)";
+    roundRect(ctx, px, py, pw, ph, 4 * scale);
+    ctx.fill();
+    ctx.fillStyle = col;
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, px + 6 * scale, py + ph / 2 + 1);
   }
   ctx.restore();
 }

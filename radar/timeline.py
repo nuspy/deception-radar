@@ -23,6 +23,7 @@ from . import DISCLAIMER, ENGINE_NAME, ENGINE_VERSION
 from .config import asset, settings
 from .session import Session
 from .store import FaceLog
+from .video import gaze as gazemod
 from .video import emotions
 from .video.mesh import encode_many
 
@@ -59,6 +60,17 @@ def _meta(meta: dict, duration: float, subject, language, thresholds: dict) -> d
     }
 
 
+def _gaze_view(log) -> list[dict]:
+    with log.lock:
+        persons = sorted(p for p in log.by_person if p >= 0)
+    return gazemod.looking(log, persons)
+
+
+def _gaze_people(log) -> list[dict]:
+    view = _gaze_view(log)
+    return [s for p in sorted({g["person"] for g in view}) if (s := gazemod.summary(view, p))]
+
+
 def from_analyzer(an) -> dict:
     subj = an.subject()
     with an.lock:
@@ -72,6 +84,7 @@ def from_analyzer(an) -> dict:
                       {"attention": an.st.attention_threshold, "lie": an.st.lie_threshold}),
         "frames": _frames(an.log, subj),
         "others": an.others_view(), "offmic": list(an.offmic),
+        "gaze": an.gaze_view(), "gaze_people": an.gaze_people(),
         "wave": base64.b64encode(bytes(an.wave)).decode("ascii"), "wave_step": 0.02,
         "words": words, "segments": segs,
         "speakers": {str(k): an.is_subject_speaker(k) for k in range(len(an.clusters.centroids))},
@@ -92,6 +105,7 @@ def from_session(s: Session) -> dict:
         "meta": _meta(s.meta, s.meta.get("duration") or 0.0, subj, tr.get("language"), th),
         "frames": _frames(log, subj if subj is not None else -1),
         "others": emotions.others(log, subj if subj is not None else -1), "offmic": ev.get("offmic", []),
+        "gaze": _gaze_view(log), "gaze_people": _gaze_people(log),
         "wave": base64.b64encode(wave.tobytes()).decode("ascii"), "wave_step": 0.02,
         "words": tr.get("words", []),
         "segments": [{"start": x["start"], "end": x["end"], "spk": x["spk"]} for x in tr.get("segments", [])],

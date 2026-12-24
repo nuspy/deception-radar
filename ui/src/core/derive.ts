@@ -1,5 +1,5 @@
 // Cosa mostrare all'istante t: lo stesso calcolo per GUI, pagina HTML e video esportati.
-import type { Claim, Label, OffMic, OtherFace, Row } from "./types";
+import type { Claim, GazeLook, Label, OffMic, OtherFace, Row } from "./types";
 import type { Timeline } from "./timeline";
 
 export type Phase = "idle" | "analysing" | "locked";
@@ -26,6 +26,7 @@ export interface ViewState {
   tag: string | null;
   /** altre persone inquadrate con l'emozione visibile (mai nell'indice) */
   others: OtherFace[];
+  gaze: GazeLook[];
   /** chi parla fuori microfono in questo istante, letto dalle labbra (mai nell'indice) */
   offmic: OffMic[];
   /** perché la frase si giudica dalla sola voce (chi parla non è inquadrato, più volti), o null */
@@ -98,12 +99,13 @@ export function deriveState(tl: Timeline, t: number, live = false): ViewState {
   return {
     ...st,
     others: tl.othersAt(live ? tl.head : t),
+    gaze: tl.gazeAt(live ? tl.head : t),
     offmic: tl.offmic.filter((o) => t >= o.start - 0.2 && t <= o.end + 1.5),
     voiceOnly: note || (!st.frame && speaking && tl.meta.has_video ? "speaker not in view: voice only" : null),
   };
 }
 
-function baseState(tl: Timeline, t: number, live: boolean): Omit<ViewState, "others" | "voiceOnly" | "offmic"> {
+function baseState(tl: Timeline, t: number, live: boolean): Omit<ViewState, "others" | "voiceOnly" | "offmic" | "gaze"> {
   const th = tl.meta.thresholds ?? { attention: 0.5, lie: 0.65 };
   const subj = tl.claims.filter((c) => c.role !== "other");
   let active: Claim | null = null;

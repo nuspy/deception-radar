@@ -63,6 +63,26 @@ export interface Word {
 }
 
 /** Un'altra persona inquadrata: riquadro (×10000) ed emozione visibile. Mai nell'indice. */
+export interface GazeLook {
+  t: number;
+  person: number;
+  bbox: number[];
+  dir: number[];
+  label: string;
+  away: boolean;
+  facing: string;
+  at_camera: boolean;
+}
+
+export interface GazePerson {
+  person: number;
+  facing: string;
+  at_camera: boolean;
+  away_share: number;
+  mostly_glances: string;
+  samples: number;
+}
+
 export interface OtherFace {
   t: number;
   p: number;
@@ -168,6 +188,8 @@ export interface TimelineJSON {
   claims: Claim[];
   micro: MicroEvt[];
   others?: OtherFace[];
+  gaze?: GazeLook[];
+  gaze_people?: GazePerson[];
   offmic?: OffMic[];
   blinks: { start: number; end: number; peak: number }[];
   pcurve: [number, number][];

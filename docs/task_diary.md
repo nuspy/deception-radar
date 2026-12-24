@@ -25,6 +25,11 @@
 
 ## Fatti
 
+- 24/12/2026 — Analisi di dove guardano le persone nel video (richiesta dell'utente): per ogni volto
+  inquadrato, testa + iride danno la direzione dello sguardo, misurata rispetto alla linea abituale della
+  persona; freccia ed etichetta sul video (verso la telecamera / altrove / occhiata di lato), mai
+  nell'indice. Nel motore (radar/video/gaze.py), nella timeline e nelle uscite. 3 test; verificato sulla
+  console reale (clip Holmes: freccia in basso-sinistra dove guarda davvero).
 - 24/12/2026 — Niente modelli visivi (scelta dell'utente): la ricerca autonoma passa al modello solo il
   testo di quello che i rilevatori trovano. Confronto con le immagini stradali per punti corrispondenti
   (Google Street View e Mapillary con le chiavi dell'utente, oppure schermate caricate). Misurato: foto
