@@ -125,6 +125,28 @@ reassembled page.
 
 ---
 
+## OSINT kit
+
+Beside the radar the same interface carries a dashboard and a «Tools» menu with verification tools.
+Each one gives a status, the signals, the findings marked on the material, a 3D reconstruction to
+check by eye and the same exports (HTML page, side-by-side video, clips, data package). Everything
+they say is a hint for a person to verify, not evidence.
+
+| Tool | What it does |
+|---|---|
+| Pen trajectory | A hand writing: the pen tip, the trajectory, the strokes and the likely letters |
+| Keyboard fingers | The finger over the phone keyboard: the taps, the grid and the likely letters |
+| Keyboard sounds | The clicks of the keys: how many, how fast, where the words break |
+| Body language | Posture, gestures and self-touches, with marked hypotheses about the thought behind them |
+| Microexpressions | Brief involuntary expressions (<500 ms) the naked eye misses: timeline and 3D scene |
+| Voice stress | Jitter, shimmer, HNR, fillers and pauses against the person's own baseline |
+| Gait analysis | Step frequency, stride, asymmetry and entry/exit point: who walked in and when |
+| Screen forensics | Windows, system clock, cursor and taskbar from a screen recording |
+| Document layout | Fields, stamps, signatures and font: who produced the file and with what software |
+| Image geo-check | Sky, shadow and weather in coherence with the declared place and time |
+
+---
+
 ## Running it
 
 Technical details, only if you need them.
