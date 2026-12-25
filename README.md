@@ -173,6 +173,9 @@ python -m radar serve --open
 - **Tests** run with the virtual environment's interpreter, which has the dependencies:
   `.venv/Scripts/python.exe -m pytest tests -q`. There are GUI tests on the running app in
   `e2e/run_gui_tests.py`.
+- **MCP server** (optional): the OSINT kit is also a stdio MCP server (`radar/mcp_server.py`,
+  `mcp_server.cmd`), so an MCP client can list the tools, run one on a file of the PC, list the cases
+  and read a result: `python -m radar.mcp_server`.
 
 Stack: Python 3.10, PyTorch, MediaPipe, Whisper, WavLM, OpenCV/ONNX, FastAPI; React + Vite + TypeScript;
 a Flutter Android app. Licenses of the third-party models and packages are in `THIRD_PARTY_LICENSES`;
